@@ -61,7 +61,7 @@ mise run weapon-drops-package
 For a manual test, copy `plugins/weapon-drops/target/release/defiance_plugin_weapon_drops.dll`
 and `plugins/weapon-drops/defiance_plugin_weapon_drops.plugin.json` into the
 loader's plugin directory (normally `DefianceLoader/plugins/`). In
-`DefianceLoader/config/infantry.ini`, set:
+`DefianceLoader/config/settings.ini`, set:
 
 ```ini
 [defiance.weapon-drops]
@@ -110,3 +110,17 @@ remains pending; the confirmed live results are listed above.
 `weapon-drops-test` exercises the compiled death shim, replacement and special
 preservation on fabricated engine objects, and resolves the plugin's sites on
 every local logic.dll. It does not launch or modify the game.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| logic.dll | `AmmunitionDepotHelper::vfunc_0` (ammo reserve destructor) | function entry | 0x1216d0 |
+| logic.dll | ammo reserve load (construct_persistent) | function entry | 0x1217a0 |
+| logic.dll | `AmmunitionDepotHelper::vfunc_1` (ammo reserve save writer) | function entry | 0x121e90 |
+| logic.dll | `HumanDamageableFacet::vfunc_10` (call to the death handler) | call site | 0x2d1ee8 |
+| logic.dll | squad cache rebuild | function entry | 0x45cb60 |
+| logic.dll | squad pickup collection | function entry | 0x5686e0 |
+| logic.dll | squad pickup collection (special-weapon drop and pickup add calls) | call site | 0x568817, 0x568827 |

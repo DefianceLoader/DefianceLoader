@@ -126,9 +126,15 @@ impl Sha256 {
             h[1] = h[0];
             h[0] = t1.wrapping_add(t2);
         }
-        for i in 0..8 {
-            self.state[i] = self.state[i].wrapping_add(h[i]);
+        for (state, word) in self.state.iter_mut().zip(h) {
+            *state = state.wrapping_add(word);
         }
+    }
+}
+
+impl Default for Sha256 {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

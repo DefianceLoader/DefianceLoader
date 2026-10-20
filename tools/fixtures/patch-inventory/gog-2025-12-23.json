@@ -242,6 +242,8 @@
     ["game", 5344048, 8, "byte patch"],
     ["game", 5349816, 8, "byte patch"]
   ]},
+   "defiance.supply-radius": {"state": "Active", "spans": []},
+   "defiance.table-merge": {"state": "Active", "spans": []},
    "defiance.unit-inspection": {"state": "Active", "spans": []},
    "defiance.vehicle-arrival": {"state": "Active", "spans": [
     ["logic", 1199072, 10, "function"]

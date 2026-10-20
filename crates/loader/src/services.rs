@@ -87,6 +87,10 @@ fn loader_table(name: &str, version: u32) -> Option<(usize, usize)> {
             &crate::original::API as *const _ as usize,
             core::mem::size_of::<defiance_api::OriginalV1>(),
         )),
+        ("patch-owners", 1) => Some((
+            &crate::hooks::OWNERS_API as *const _ as usize,
+            core::mem::size_of::<defiance_api::PatchOwnersV1>(),
+        )),
         _ => None,
     }
 }
@@ -405,7 +409,7 @@ mod tests {
         begin(987, "test", vec![]);
         assert_eq!(
             std::thread::spawn(|| unsafe {
-                register(b"x\0".as_ptr().cast(), 1, 1usize as *const c_void, 8)
+                register(c"x".as_ptr(), 1, std::ptr::dangling::<c_void>(), 8)
             })
             .join()
             .unwrap(),
@@ -413,7 +417,7 @@ mod tests {
         );
         finish(987, false);
         assert_eq!(
-            unsafe { register(b"x\0".as_ptr().cast(), 1, 1usize as *const c_void, 8) },
+            unsafe { register(c"x".as_ptr(), 1, std::ptr::dangling::<c_void>(), 8) },
             2
         );
     }

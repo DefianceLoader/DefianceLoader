@@ -20,7 +20,8 @@ in base order as part of assembling, with their own input/output stamps.
 
 A test's inputs ([`test_inputs`]) are the script and the tools/ modules it
 imports (followed through their imports), the arguments that name files or
-folders, everything the native tests load that the build or the game provides
+folders, its declared extra files, source trees and environment selectors,
+everything the native tests load that the build or the game provides
 (`TEST_ARTIFACTS`: the assembled and committed payloads, the release DLLs,
 executables and manifests, the recorded fixtures, the game DLLs under bin/),
 the Python and test packages' versions, DEFIANCE_GAME_DIR and the plugins
@@ -75,8 +76,34 @@ TEST_ARTIFACTS = ["out/logic.dll", "out/manifest.json", "out/payload*.bin", "out
                   "target/release/*.dll", "target/release/*.exe", "target/release/*.plugin.json",
                   "plugins/*/target/release/*.dll", "plugins/*/*.plugin.json", "out/pickup-rust/**/*.dll",
                   "examples/vehicle-braking/rust/target/*/release/*.plugin.json",
-                  "examples/vehicle-braking/cpp/target/*.plugin.json",
+                  "examples/vehicle-braking/cpp/build/Release/*.plugin.json",
                   "patch/**/*.asm", "tools/layouts/*.json", "tools/fixtures/**/*", "bin/**/*.dll"]
+# Inputs that only a few native harnesses read directly. Keep these per test so
+# a generated binding or manifest change does not invalidate unrelated checks.
+TEST_INPUTS = {
+    "tools/test_services.py": [
+        "examples/services/target/release/defiance_example_counter.dll",
+        "examples/services/target/release/defiance_example_counter_user.dll",
+        "examples/services/target/release/defiance_example_counter_watch.dll",
+        "examples/services/provider/defiance_example_counter.plugin.json",
+        "examples/services/consumer/defiance_example_counter_user.plugin.json",
+        "examples/services/watch/defiance_example_counter_watch.plugin.json",
+    ],
+    "tools/test_moving_actions.py": ["out/moving-actions-sites.json", "plugins/moving-actions/Cargo.toml"],
+    "tools/test_moving_actions_sync.py": ["out/moving-actions-sync-sites.json"],
+    "tools/test_moving_grenades.py": ["out/moving-grenades-sites.json", "plugins/moving-grenades/Cargo.toml"],
+}
+# SDK smoke builds from these source trees; Git's file list matches the package
+# contract and excludes ignored target/ and build/ outputs under the examples.
+TEST_SOURCE_TREES = {
+    "tools/test_sdk_smoke.py": (
+        "crates/api", "crates/sites", "crates/plugin", "examples/vehicle-braking",
+        "examples/services", "templates", "schema", "docs",
+    ),
+}
+TEST_ENV = {
+    "tools/test_moving_grenades.py": ("MOVING_GRENADES_BUILD",),
+}
 # Python packages the tests use; a new version reruns them.
 TEST_PACKAGES = ["keystone-engine", "capstone", "pefile"]
 
@@ -115,6 +142,19 @@ def files(patterns):
     for pattern in patterns:
         found.update(p for p in ROOT.glob(pattern) if p.is_file() and "__pycache__" not in p.parts)
     return sorted(found)
+
+
+def source_tree_files(roots):
+    """Git-tracked and non-ignored files under source roots, relative to ROOT."""
+    if not roots:
+        return []
+    result = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", *roots],
+        cwd=ROOT, check=True, capture_output=True,
+    )
+    paths = (pathlib.PurePosixPath(path.decode("utf-8")).as_posix()
+             for path in result.stdout.split(b"\0") if path)
+    return sorted(paths)
 
 
 def digest(patterns, extra=()):
@@ -293,7 +333,10 @@ def installed_plugins():
 
 def test_inputs(script, args):
     """The patterns and strings whose digest decides whether a test reruns."""
+    script = (ROOT / script).resolve().relative_to(ROOT.resolve()).as_posix()
     patterns = [p.relative_to(ROOT).as_posix() for p in imported_tools(ROOT / script)]
+    patterns.extend(TEST_INPUTS.get(script, ()))
+    patterns.extend(source_tree_files(TEST_SOURCE_TREES.get(script, ())))
     for arg in args:
         path = ROOT / arg
         if path.is_file():
@@ -309,6 +352,7 @@ def test_inputs(script, args):
             versions.append(f"{package} absent")
     extra = [script, *args, sys.version, *versions,
              *(f"{var}={os.environ.get(var, '')}" for var in ("DEFIANCE_GAME_DIR", "CARGO_TARGET_DIR")),
+             *(f"{var}={os.environ.get(var, '')}" for var in TEST_ENV.get(script, ())),
              *(f"installed {path.name} {file_digest(path)}" for path in installed_plugins())]
     return patterns + TEST_ARTIFACTS, extra
 

@@ -17,8 +17,9 @@
 ;
 ; The resolver cannot see the modifier keys, which arrive in the event context
 ; the handlers get, so the expansion happens in the handlers instead. A plain
-; click expands to the squad; Ctrl+click does not, which keeps the individual
-; toggle that cross-squad subsets and control groups are built from. The world
+; click expands to the squad. Ctrl+click toggles: a squad row (entity flag
+; 0x10) adds its squad to or removes it from the selection, and an individual
+; row toggles that one unit. The world
 ; hooks below expand plain/Shift clicks and accepted double-click results;
 ; Ctrl and Ctrl+Shift keep the specific soldier under the cursor.
 ;
@@ -113,7 +114,7 @@ single_click:
     inc qword ptr [r11 + 0x40]         ; +0x40 how often the hook was reached
     mov qword ptr [r11 + 0x48], r8     ; +0x48 the Ctrl flag it was given
     test r8b, r8b
-    jnz single_ctrl                    ; Ctrl held: ignore actual squad rows
+    jnz single_ctrl                    ; Ctrl held: toggle what the row is
     push rcx
     push rdx
     push r8
@@ -140,8 +141,16 @@ single_ctrl:
     pop rdx
     pop rcx
     test al, al
-    jz single_tail
-    ret
+    jz single_tail                     ; an individual row keeps its toggle
+    push rcx
+    push r8
+    sub rsp, 0x28
+    mov rcx, rdx
+    call squad_of
+    add rsp, 0x28
+    pop r8
+    pop rcx
+    mov rdx, rax                       ; a squad row toggles the squad
 single_tail:
     ; the block is allocated, so a jump back into the module cannot be a baked
     ; rel32. The injector fills these imm64s with the module base plus an rva.
@@ -149,14 +158,18 @@ single_tail:
     jmp r11
 
 ; ---------------------------------------------------------------------------
-; The double click. fn_1f4200 resolves its row and keeps the entity in rax and
-; rsi. Its first three instructions are displaced:
+; The double click. fn_1f4200 resolves its row into rsi, selects it (clear,
+; then the manager's vt+0x60), and moves the camera to rsi's position. Its
+; first three instructions are displaced:
 ;   mov qword ptr [rsp + 0x10], rsi  48 89 74 24 10
 ;   push rdi                         57
 ;   sub rsp, 0x40                    48 83 ec 40
-; Ten bytes again. The expansion has to happen after fn_1f42d0 returns, so
-; this re-runs the prologue, calls the resolver itself, expands, and rejoins
-; past both the call and the two stores of its result.
+; Ten bytes again. The squad has no position of its own, so the selection
+; expands to it but rsi stays the soldier: this re-runs the prologue, calls the
+; resolver, does the stock selection with squad_of's answer, and rejoins at the
+; camera code (fn_1f4200 + 0x5f) with rbx saved where the epilogue reloads it.
+; Ctrl+double-click selects the soldier alone and still moves the camera. An
+; empty row rejoins at fn_1f4200 + 0x15, whose null test returns.
 double_click:
     mov qword ptr [rsp + 0x10], rsi
     lea r11, [rip + {cursor}]
@@ -164,21 +177,39 @@ double_click:
     push rdi
     sub rsp, 0x40
     mov rdi, rcx                       ; as the original does
-    call control_down
-    test ax, ax
-    jns double_resolve
-    xor eax, eax
-    jmp double_tail
-double_resolve:
-    mov rcx, rdi
     mov r11, 0xaaaaaaaaaaaaaaa2        ; fixup: fn_1f42d0, the row resolver
     call r11
-    test rax, rax
-    jz double_tail                     ; nothing under the cursor
-    mov rcx, rax
-    call squad_of
-double_tail:
     mov rsi, rax
+    test rax, rax
+    jz double_none                     ; nothing under the cursor
+    mov qword ptr [rsp + 0x50], rbx    ; as the original does; its epilogue restores it
+    mov rbx, rsi
+    call control_down
+    test ax, ax
+    js double_select                   ; Ctrl held: the one soldier
+    mov rcx, rsi
+    call squad_of
+    mov rbx, rax
+double_select:
+    mov qword ptr [rsp + 0x30], rbx    ; what to select; free until the camera code
+    mov rcx, qword ptr [rdi + 0x148]
+    mov rdx, qword ptr [rdi + 0x140]
+    mov rax, qword ptr [rcx]
+    call qword ptr [rax + 0x700]    ; vt:logic/LogicUtilsImpl@Leonardo the selection manager
+    mov rbx, rax
+    test rax, rax
+    jz double_camera
+    mov rcx, rax
+    mov rax, qword ptr [rcx]
+    call qword ptr [rax + 0x98]        ; vt:logic/SelectableMgrFacet@Leonardo clear
+    mov rcx, rbx
+    mov rdx, qword ptr [rsp + 0x30]
+    mov rax, qword ptr [rcx]
+    call qword ptr [rax + 0x60]        ; vt:logic/SelectableMgrFacet@Leonardo select
+double_camera:
+    mov r11, 0xaaaaaaaaaaaaaac7        ; fixup: resume fn_1f4200 + 0x5f, the camera
+    jmp r11
+double_none:
     mov r11, 0xaaaaaaaaaaaaaaa3        ; fixup: resume fn_1f4200 + 0x15
     jmp r11
 

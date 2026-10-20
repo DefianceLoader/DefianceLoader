@@ -17,9 +17,11 @@ use std::ffi::CString;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+type ConfigHistory = HashMap<(String, String), Vec<CString>>;
+
 /// The `CString`s handed to `config_get`, every value each key has had (the
 /// current one last), kept so the pointers stay valid.
-static CONFIG_CACHE: OnceLock<Mutex<HashMap<(String, String), Vec<CString>>>> = OnceLock::new();
+static CONFIG_CACHE: OnceLock<Mutex<ConfigHistory>> = OnceLock::new();
 
 /// A loaded module's base and mapped size, or `None` if it is not loaded.
 pub fn module(name: &str) -> Option<(*mut c_void, usize)> {

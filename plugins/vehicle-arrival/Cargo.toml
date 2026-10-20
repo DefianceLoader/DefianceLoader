@@ -1,6 +1,6 @@
 [package]
 name = "defiance-plugin-vehicle-arrival"
-version = "0.1.1"
+version = "0.1.2"
 license = "MPL-2.0"
 edition = "2021"
 
@@ -14,8 +14,11 @@ parity-test = []
 
 [dependencies]
 defiance-api = { path = "../../crates/api" }
+defiance-plugin = { path = "../../crates/plugin" }
+defiance-sites = { path = "../../crates/sites" }
+
+[dev-dependencies]
 defiance-core = { path = "../../crates/core" }
-defiance-feature-sdk = { path = "../../crates/feature-sdk" }
 
 [build-dependencies]
 defiance-build-support = { path = "../../crates/build-support" }

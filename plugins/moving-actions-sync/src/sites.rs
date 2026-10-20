@@ -1,21 +1,17 @@
-//! Where the weapon-change step lives in a logic.dll, found by signature
-//! instead of looked up by build hash.
+//! Where the weapon-change step lives in a logic.dll, resolved by name through
+//! Core's game-symbol catalog instead of looked up by build hash.
 //!
-//! The step and the animation-action helper it calls are found by byte
-//! signature (`tools/sigs.py`'s encoding: rel32 targets and RIP displacements
-//! wildcarded, struct offsets kept) and checked against the entry bytes the
-//! hook relocates. Each must resolve to exactly one place, so a build where
-//! either moved or changed shape resolves to an error and nothing is hooked.
-use defiance_core::sites::{sig, Image, Signature};
+//! Core finds the step and the animation-action helper it calls in the
+//! original image. The plugin then checks the entry bytes the hook relocates,
+//! so a build where either moved or changed shape resolves to an error and
+//! nothing is hooked.
+use defiance_sites::Image;
+use std::ffi::CStr;
 
-const STEP: Signature = sig(
-    "weapon-change step",
-    &[("40574883ec5048638194000000488bf90f297c24200f28f9", 0)],
-);
-const HELPER: Signature = sig(
-    "animation action helper",
-    &[("48895c2408574883ec2048837928008bfa488bd90f85????????", 0)],
-);
+/// The catalog name of the weapon-change step, whose entry the plugin hooks.
+pub(crate) const STEP: &CStr = c"weapon change step";
+/// The catalog name of the animation action helper the step calls.
+pub(crate) const HELPER: &CStr = c"animation action queue";
 
 /// The step's entry, which the hook relocates.
 const STEP_BYTES: &[u8] = &[
@@ -29,9 +25,8 @@ const HELPER_BYTES: &[u8] = &[
 ];
 
 /// The rva of the weapon-change step, or why this build is not supported.
-pub(crate) fn step(image: &Image) -> Result<usize, String> {
-    let step = image.find(&STEP)?;
-    let helper = image.find(&HELPER)?;
+/// `step` and `helper` are the rvas Core resolved for [`STEP`] and [`HELPER`].
+pub(crate) fn step(image: &Image, step: usize, helper: usize) -> Result<usize, String> {
     image.expect("weapon-change step", step, STEP_BYTES)?;
     image.expect("animation action helper", helper, HELPER_BYTES)?;
     Ok(step)
@@ -40,53 +35,50 @@ pub(crate) fn step(image: &Image) -> Result<usize, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use defiance_core::sites::{reference, BUILDS, BUILDS_2026};
+    use defiance_core::sites::{reference, BUILDS};
 
-    /// The step and helper rvas the per-build hash table held before the plugin
-    /// resolved them, in [`BUILDS_2026`] order.
-    const TABLE: [(usize, usize); 5] = [
+    /// The step and helper rvas Core's catalog resolves, in [`BUILDS`] order.
+    const TABLE: [(usize, usize); 8] = [
+        (0x2c9e50, 0x2b45e0),
+        (0x2c9ee0, 0x2b4670),
         (0x2d8500, 0x2c2860),
         (0x2d8590, 0x2c28f0),
         (0x2d8500, 0x2c2860),
         (0x2d8590, 0x2c28f0),
         (0x2d8f40, 0x2c31a0),
+        (0x2d8fd0, 0x2c3230),
     ];
 
+    /// The entry bytes are where the catalog puts the sites on every build in
+    /// `bin/`, the December 2025 builds included.
     #[test]
-    fn the_sites_resolve_where_the_build_table_had_them() {
-        for (build, (expected_step, expected_helper)) in BUILDS_2026.iter().zip(TABLE) {
+    fn the_sites_check_out_on_every_build() {
+        for (build, (expected_step, expected_helper)) in BUILDS.iter().zip(TABLE) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");
                 continue;
             };
             let image = Image::mapped(&mapped);
-            assert_eq!(step(&image), Ok(expected_step), "{build}");
-            assert_eq!(image.find(&HELPER), Ok(expected_helper), "{build}");
-        }
-    }
-
-    /// The sites resolve uniquely on every build in `bin/`, the December 2025
-    /// builds included.
-    #[test]
-    fn the_sites_resolve_on_every_build() {
-        for build in BUILDS {
-            if let Some(mapped) = reference(build, "logic.dll") {
-                assert!(step(&Image::mapped(&mapped)).is_ok(), "{build}");
-            }
+            assert_eq!(
+                step(&image, expected_step, expected_helper),
+                Ok(expected_step),
+                "{build}"
+            );
         }
     }
 
     #[test]
     fn a_changed_entry_is_refused() {
-        let Some(mapped) = reference(BUILDS_2026[0], "logic.dll") else {
+        let Some(mapped) = reference(BUILDS[2], "logic.dll") else {
             return;
         };
+        let (at, helper) = TABLE[2];
         let mut changed = mapped.image.clone();
-        changed[TABLE[0].0 + 0x1f] ^= 1;
+        changed[at + 0x1f] ^= 1;
         let image = Image {
             image: &changed,
             base: mapped.base,
         };
-        assert!(step(&image).is_err());
+        assert!(step(&image, at, helper).is_err());
     }
 }

@@ -65,6 +65,17 @@ pub fn multiplayer_safe(node: &Planned) -> bool {
     node.manifest.as_ref().is_some_and(|m| m.multiplayer_safe)
 }
 
+/// The IDs a plugin needs, as written: those it names, and Core for one that
+/// is not multiplayer-safe, since it needs the multiplayer guard Core installs.
+/// The one place that implied need is decided; ordering and the startup
+/// drawing read it here. Whether the guard is installed is a separate check
+/// at start, because Core can be active without it.
+pub fn needs(node: &Planned) -> impl Iterator<Item = &str> {
+    let guard = (!multiplayer_safe(node) && !node.id.eq_ignore_ascii_case(builtin::CORE_ID))
+        .then_some(builtin::CORE_ID);
+    node.depends.iter().map(String::as_str).chain(guard)
+}
+
 /// Resolve the nodes into decisions and an initialization order.
 pub fn plan(nodes: Vec<Discovered>, snapshot: &Snapshot) -> Plan {
     plan_with_loaded_versions(nodes, snapshot, &[])
@@ -391,10 +402,9 @@ fn find_cycles(planned: &[Planned], by_id: &BTreeMap<String, Vec<usize>>) -> Vec
     cycles
 }
 
-/// A deterministic initialization order: dependencies first, ties broken by
-/// stable ID, with legacy (manifest-less) plugins after managed ones. Every
-/// plugin that is not multiplayer-safe also comes after Core, which installs
-/// the multiplayer guard it needs.
+/// A deterministic initialization order: what each plugin [`needs`] first,
+/// so Core before every plugin that is not multiplayer-safe, ties broken by
+/// stable ID, with legacy (manifest-less) plugins after managed ones.
 fn order_active(planned: &[Planned], by_id: &BTreeMap<String, Vec<usize>>) -> Vec<usize> {
     order_ranked(planned, by_id, false)
 }
@@ -422,27 +432,18 @@ fn order_ranked(
         .filter(|&i| include_all || planned[i].decision == Decision::Initialize)
         .collect();
     let active_set: BTreeSet<usize> = active.iter().copied().collect();
-    let core = by_id
-        .get(builtin::CORE_ID)
-        .map(|indices| indices[0])
-        .filter(|core| active_set.contains(core));
     let mut remaining: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for &index in &active {
-        let mut needs = BTreeSet::new();
-        for dependency in &planned[index].depends {
+        let mut wanted = BTreeSet::new();
+        for dependency in needs(&planned[index]) {
             if let Some(indices) = by_id.get(&dependency.to_ascii_lowercase()) {
                 let target = indices[0];
                 if active_set.contains(&target) && target != index {
-                    needs.insert(target);
+                    wanted.insert(target);
                 }
             }
         }
-        if let Some(core) = core.filter(|&core| core != index) {
-            if !multiplayer_safe(&planned[index]) {
-                needs.insert(core);
-            }
-        }
-        remaining.insert(index, needs);
+        remaining.insert(index, wanted);
     }
 
     let mut order = Vec::new();
@@ -539,16 +540,11 @@ mod tests {
             .iter()
             .map(|(id, on)| format!("[{id}]\nenabled = {on}\n"))
             .collect::<String>();
-        let inputs = vec![
-            GroupInput::present(
-                "core",
-                PathBuf::from("core.ini"),
-                "[loader]\nwait = 60\n[logging]\nlevel = info\n",
-            ),
-            GroupInput::present("infantry", PathBuf::from("infantry.ini"), &text),
-            GroupInput::present("weapons", PathBuf::from("weapons.ini"), ""),
-            GroupInput::present("diagnostics", PathBuf::from("diagnostics.ini"), ""),
-        ];
+        let inputs = vec![GroupInput::present(
+            "settings",
+            PathBuf::from(crate::config::SETTINGS_FILE),
+            &format!("[loader]\nwait = 60\n[logging]\nlevel = info\n{text}"),
+        )];
         let paths = Paths::resolve(&PathBuf::from("C:/Game/bin"), &parse("")).0;
         Snapshot::build_with_extras(
             paths,

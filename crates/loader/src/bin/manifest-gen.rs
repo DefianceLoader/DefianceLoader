@@ -9,6 +9,8 @@
 //! `--out` beside the DLLs as `<dll-stem>.plugin.json`.
 //!
 //!     cargo run -p defiance-loader --bin manifest-gen -- --out target/release
+//!
+//! `--schema <file>` instead writes the manifests' JSON Schema and exits.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -56,6 +58,18 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             },
+            "--schema" => {
+                let Some(path) = args.next() else {
+                    eprintln!("manifest-gen: --schema needs a file");
+                    return ExitCode::FAILURE;
+                };
+                if let Err(e) = std::fs::write(&path, defiance_loader::manifest_schema()) {
+                    eprintln!("manifest-gen: could not write {path}: {e}");
+                    return ExitCode::FAILURE;
+                }
+                println!("schema {path}");
+                return ExitCode::SUCCESS;
+            }
             other => {
                 eprintln!("manifest-gen: unknown argument `{other}`");
                 return ExitCode::FAILURE;

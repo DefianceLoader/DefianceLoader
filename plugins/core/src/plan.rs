@@ -1,15 +1,15 @@
 //! Native writes as data (Core's and the performance plugin's): resolved first, then staged, then bound.
 //!
-//! An installer resolves a [`Plan`] from its setting and the module's original
-//! view, with no side effects. [`apply`] stages the plan through the loader
-//! and only then stores the returned trampolines in their slots; [`contract`]
+//! An installer resolves a `Plan` from its setting and the module's original
+//! view, with no side effects. `apply` stages the plan through the loader
+//! and only then stores the returned trampolines in their slots; `contract`
 //! turns the same plan into the expected-write contract. Inspecting a plan
 //! therefore cannot install a hook or overwrite a live trampoline, and the
 //! contract states what the installer intends rather than what a replay of it
 //! submitted.
 use core::ffi::c_void;
 use defiance_api::{Api, PATCH_KIND_BYTES, PATCH_KIND_CALL, PATCH_KIND_ENTRY};
-use defiance_feature_sdk::contract::Patch;
+use defiance_plugin::contract::Patch;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// What one write does at its target.
@@ -43,7 +43,11 @@ pub(crate) struct Plan {
 /// The modules Core writes to, in the order the contract names them.
 const MODULES: [&core::ffi::CStr; 4] = [c"logic.dll", c"game.dll", c"world2.dll", c"galileo.dll"];
 
-fn location(api: &Api, target: usize) -> Option<(&'static core::ffi::CStr, usize, usize)> {
+/// The module of Core's that holds `target`: its name, base and size.
+pub(crate) fn location(
+    api: &Api,
+    target: usize,
+) -> Option<(&'static core::ffi::CStr, usize, usize)> {
     MODULES.into_iter().find_map(|module| {
         let base = unsafe { (api.module_base)(module.as_ptr()) } as usize;
         if base == 0 {
@@ -60,7 +64,7 @@ fn location(api: &Api, target: usize) -> Option<(&'static core::ffi::CStr, usize
 /// bytes from a loader that predates the original view.
 pub(crate) fn original(start: usize, length: usize) -> Option<Vec<u8>> {
     let mut bytes = vec![0; length];
-    match unsafe { defiance_feature_sdk::services::original() } {
+    match unsafe { defiance_plugin::services::original() } {
         Some(view) => {
             (unsafe { (view.read)(start, bytes.as_mut_ptr(), length) } == 0).then_some(bytes)
         }
@@ -73,8 +77,19 @@ pub(crate) fn original(start: usize, length: usize) -> Option<Vec<u8>> {
 /// re-read through the original view. Signatures that cover a hooked entry
 /// still match it, so a site resolves the same before and after its hook.
 pub(crate) fn original_image(base: *const u8, size: usize) -> Option<Vec<u8>> {
+    original_image_from(base, size, unsafe { defiance_plugin::services::original() })
+}
+
+/// [`original_image`] through a view queried earlier: the query answers only
+/// during a plugin's `init`, and a service called later keeps the view it
+/// cached then. `None` reads the live image.
+pub(crate) fn original_image_from(
+    base: *const u8,
+    size: usize,
+    view: Option<&defiance_api::OriginalV1>,
+) -> Option<Vec<u8>> {
     let mut image = unsafe { core::slice::from_raw_parts(base, size) }.to_vec();
-    let Some(view) = (unsafe { defiance_feature_sdk::services::original() }) else {
+    let Some(view) = view else {
         return Some(image);
     };
     let at = |o: usize, n: usize| -> Option<usize> {
@@ -120,14 +135,14 @@ fn entry(api: &Api, write: &Write) -> Result<Patch, String> {
                 .ok_or_else(|| format!("{module:?}+{rva:#x} is unreadable"))?;
             let len = match displaced {
                 Some(len) => *len,
-                None => defiance_core::decode::displaced(&window, 5)
+                None => defiance_sites::decode::displaced(&window, 5)
                     .map_err(|e| format!("{module:?}+{rva:#x}: {e}"))?,
             };
             let before = window
                 .get(..len)
                 .ok_or_else(|| format!("{module:?}+{rva:#x}: {len} bytes exceed the window"))?
                 .to_vec();
-            defiance_core::decode::validate_copy(&before)
+            defiance_sites::decode::validate_copy(&before)
                 .map_err(|e| format!("{module:?}+{rva:#x}: {e}"))?;
             (PATCH_KIND_ENTRY, before, None)
         }
@@ -384,7 +399,9 @@ mod tests {
         }
     }
 
-    fn summary(patches: &[Patch]) -> Vec<(usize, u32, Vec<u8>, Option<Vec<u8>>)> {
+    type PatchSummary = (usize, u32, Vec<u8>, Option<Vec<u8>>);
+
+    fn summary(patches: &[Patch]) -> Vec<PatchSummary> {
         patches
             .iter()
             .map(|p| (p.rva, p.kind, p.before.clone(), p.after.clone()))

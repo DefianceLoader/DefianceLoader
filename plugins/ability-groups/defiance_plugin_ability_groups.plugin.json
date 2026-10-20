@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.ability-groups",
   "dll": "defiance_plugin_ability_groups.dll",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "abi": 5,
   "group": "infantry",
   "patch_contract": true,

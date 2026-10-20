@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "id": "defiance.supply-radius",
+  "dll": "defiance_plugin_supply_radius.dll",
+  "version": "0.1.1",
+  "abi": 5,
+  "group": "gameplay",
+  "hot_reload": false,
+  "patch_contract": true,
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "bool",
+      "default": "false",
+      "description": "Experimental: read supply_radius_ammo, supply_radius_fuel and supply_radius_spares columns from the cars, tanks and helicopters species tables, so each supply vehicle can have its own resupply radius. Restart required."
+    },
+    {
+      "key": "default_ammo",
+      "type": "number",
+      "default": "0",
+      "description": "Ammo resupply radius for a vehicle whose row has no supply_radius_ammo cell; 0 keeps the stock radius. Restart required."
+    },
+    {
+      "key": "default_fuel",
+      "type": "number",
+      "default": "0",
+      "description": "Refuel radius for a vehicle whose row has no supply_radius_fuel cell; 0 keeps the stock radius. Restart required."
+    },
+    {
+      "key": "default_spares",
+      "type": "number",
+      "default": "0",
+      "description": "Spare parts radius for a vehicle whose row has no supply_radius_spares cell; 0 keeps the stock radius of 20. Restart required."
+    }
+  ],
+  "depends": [
+    {
+      "id": "defiance.core",
+      "min": "0.9.0"
+    }
+  ],
+  "conflicts": []
+}

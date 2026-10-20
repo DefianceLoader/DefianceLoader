@@ -1,5 +1,5 @@
 //! Crew repair positioning accepts units without a wheels-script descriptor.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 use std::sync::atomic::AtomicUsize;
 
 pub(crate) static ORIGINAL: AtomicUsize = AtomicUsize::new(0);

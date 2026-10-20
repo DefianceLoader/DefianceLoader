@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "id": "defiance.table-merge",
+  "dll": "defiance_plugin_table_merge.dll",
+  "version": "0.1.0",
+  "abi": 5,
+  "group": "gameplay",
+  "hot_reload": false,
+  "patch_contract": true,
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "bool",
+      "default": "false",
+      "description": "Experimental: merge each enabled mod's <table>.<mod folder>.patch.xml (or .txt) into the game's data tables row by row, matched on sysname, instead of a mod replacing a whole table. Not multiplayer safe. Restart required."
+    },
+    {
+      "key": "full_file_diff",
+      "type": "bool",
+      "default": "false",
+      "description": "Experimental: also merge a mod's full copy of a table, as only the cells it changes from the stock table, before the explicit patches. Off: a full copy replaces the table as the game loads it. Restart required."
+    }
+  ],
+  "depends": [],
+  "conflicts": []
+}

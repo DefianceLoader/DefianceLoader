@@ -13,7 +13,10 @@ checks a plugin against, which is Core's built-in table
     python tools/bump.py minor features         every shipped feature plugin
     python tools/bump.py 1.0.0 core selection   an explicit, higher version
 
-Components: `loader` (the proxy DLL, crash helper and tools), `core`, each
+Components: `loader` (the proxy DLL, crash helper and tools), `sdk` (the
+`defiance-api` crate, whose version is the plugin SDK's, and the
+`defiance-plugin` crate, which carries the same version and requires exactly
+that `defiance-api`; see docs/compatibility.md), `core`, each
 feature plugin shipped with the loader by its short name (`selection`,
 `posture`, ...), and each standalone plugin (`regroup`, `expanded-ammo-menu`, `squad-management-scroll`,
 `unit-inspection`, `ability-groups`, `legion-vehicle-hacking`,
@@ -47,6 +50,8 @@ class Component:
     builtin: bool = False             # its manifest is the built-in table
     sidecar: pathlib.Path | None = None
     feature: bool = False             # it ships in the loader package
+    # Crates published at this component's version that require it by name.
+    companions: tuple[pathlib.Path, ...] = ()
 
 
 def parse(version):
@@ -78,7 +83,8 @@ def builtin_blocks(root):
 
 
 def components(root=ROOT):
-    out = [Component("loader", root / "crates/loader", root / "Cargo.lock")]
+    out = [Component("loader", root / "crates/loader", root / "Cargo.lock"),
+           Component("sdk", root / "crates/api", root / "Cargo.lock", companions=(root / "crates/plugin",))]
     _, blocks = builtin_blocks(root)
     for plugin_id in blocks:
         short = plugin_id.split(".", 1)[1]
@@ -111,6 +117,13 @@ def lock_version(component):
     return found.group(1) if found else None
 
 
+def requirement(companion, name):
+    """The version `companion`'s Cargo.toml requires of the crate `name`."""
+    text = (companion / "Cargo.toml").read_text(encoding="utf-8")
+    found = re.search(rf'^{re.escape(name)} = \{{[^}}\n]*version = "([^"]+)"', text, re.M)
+    return found.group(1) if found else None
+
+
 def dependencies(root, all_components):
     """(dependant, dependency id, min, max) for every declared version range."""
     out = []
@@ -132,6 +145,13 @@ def problems(root=ROOT, versions=None):
         for where, value in (("lockfile", lock_version(component)), ("manifest", manifest_version(root, component))):
             if value is not None and value != cargo:
                 found.append(f"{component.name}: Cargo.toml says {cargo}, its {where} says {value}")
+        for companion in component.companions:
+            other = Component(companion.name, companion, component.lockfile)
+            for where, value in (("Cargo.toml", crate_version(other)), ("lockfile", lock_version(other)),
+                                 (f"{crate_name(component)} requirement", requirement(companion, crate_name(component)))):
+                if value != cargo:
+                    found.append(f"{component.name}: Cargo.toml says {cargo}, "
+                                 f"{companion.relative_to(root).as_posix()}'s {where} says {value}")
         lib = component.crate_dir / "src/lib.rs"
         if lib.is_file() and LITERAL.search(lib.read_text(encoding="utf-8")):
             found.append(f"{component.name}: src/lib.rs exports a literal version; use CARGO_PKG_VERSION")
@@ -196,6 +216,10 @@ def write(root, component, version):
         path.write_text(text[:start] + block + text[end:], encoding="utf-8", newline="\n")
     if component.sidecar:
         replace_once(component.sidecar, r'(\n  "version": ")([^"]+)(")', version)
+    for companion in component.companions:
+        write(root, Component(companion.name, companion, component.lockfile), version)
+        replace_once(companion / "Cargo.toml",
+                     rf'(^{re.escape(crate_name(component))} = \{{[^}}\n]*version = ")([^"]+)(")', version, re.M)
 
 
 def bump(how, names, root=ROOT):

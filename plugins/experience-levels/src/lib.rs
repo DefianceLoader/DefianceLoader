@@ -4,8 +4,8 @@ use defiance_api::{
     Api, PatchContractV1, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN, PATCH_KIND_CALL,
     PATCH_KIND_ENTRY,
 };
-use defiance_core::sites::Image;
-use defiance_feature_sdk::contract::Patch;
+use defiance_plugin::contract::Patch;
+use defiance_sites::Image;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 mod meter;
@@ -31,12 +31,11 @@ unsafe fn log(api: &Api, level: u32, text: &str) {
 /// The settings: `None` when disabled, else the most levels a row may have.
 unsafe fn configured(api: &Api) -> Result<Option<usize>, String> {
     let enabled =
-        defiance_feature_sdk::boolean(api, ID, "enabled").map_err(|error| error.to_string())?;
+        defiance_plugin::boolean(api, ID, "enabled").map_err(|error| error.to_string())?;
     if !enabled {
         return Ok(None);
     }
-    let max =
-        defiance_feature_sdk::integer(api, ID, "max_levels").map_err(|error| error.to_string())?;
+    let max = defiance_plugin::integer(api, ID, "max_levels").map_err(|error| error.to_string())?;
     if !LEVELS.contains(&max) {
         return Err(format!(
             "max_levels = {max} is outside {}..={}",
@@ -47,6 +46,20 @@ unsafe fn configured(api: &Api) -> Result<Option<usize>, String> {
     Ok(Some(max as usize))
 }
 
+/// Resolves `name` in Core's game-symbol catalog as a logic.dll call target,
+/// as an rva.
+unsafe fn catalog_call(name: &core::ffi::CStr) -> Result<usize, String> {
+    let symbol = defiance_plugin::services::game_symbol(name, 1, defiance_api::SYMBOL_USE_CALL)?;
+    if symbol.module != c"logic.dll" {
+        return Err(format!(
+            "{} resolves in {}, not logic.dll",
+            name.to_string_lossy(),
+            symbol.module.to_string_lossy()
+        ));
+    }
+    Ok(symbol.rva)
+}
+
 /// logic.dll's base and the sites in it.
 unsafe fn resolve(api: &Api) -> Result<(*mut u8, Image<'static>, sites::Sites), InstallError> {
     let base = (api.module_base)(c"logic.dll".as_ptr()).cast::<u8>();
@@ -54,27 +67,35 @@ unsafe fn resolve(api: &Api) -> Result<(*mut u8, Image<'static>, sites::Sites), 
         return Err(InstallError::Failed("logic.dll is not loaded".into()));
     }
     let image = Image::loaded(base, (api.module_size)(base.cast()));
-    let sites = sites::find(&image).map_err(InstallError::UnsupportedBuild)?;
+    let sites = catalog_call(sites::LOOKUP)
+        .and_then(|lookup| sites::find(&image, lookup))
+        .map_err(InstallError::UnsupportedBuild)?;
     Ok((base, image, sites))
 }
 
 /// The experience meter's sites: game.dll's base, its sites, and the widget
-/// move from Core's game-symbol catalog.
+/// move from Core's game-symbol catalog. The progress bar clip comes from the
+/// catalog too.
 unsafe fn resolve_meter(api: &Api) -> Result<(*mut u8, sites::GameSites, usize), String> {
-    let move_widget = defiance_feature_sdk::services::game_symbol(
+    let move_widget = defiance_plugin::services::game_symbol(
         sites::MOVE_WIDGET_SYMBOL,
         1,
         defiance_api::SYMBOL_USE_CALL,
     )?;
-    if move_widget.module != c"game.dll" {
-        return Err("Core placed the widget move outside game.dll".into());
+    let clip = defiance_plugin::services::game_symbol(
+        sites::CLIP_SYMBOL,
+        1,
+        defiance_api::SYMBOL_USE_CALL,
+    )?;
+    if move_widget.module != c"game.dll" || clip.module != c"game.dll" {
+        return Err("Core placed the widget move or the progress bar clip outside game.dll".into());
     }
     let base = (api.module_base)(c"game.dll".as_ptr()).cast::<u8>();
     if base.is_null() {
         return Err("game.dll is not loaded".into());
     }
     let image = Image::loaded(base, (api.module_size)(base.cast()));
-    let sites = sites::find_game(&image)?;
+    let sites = sites::find_game(&image, clip.rva)?;
     Ok((base, sites, move_widget.address))
 }
 
@@ -190,7 +211,7 @@ unsafe fn install(api: &Api) -> Result<String, InstallError> {
                 at(meter_sites.bind),
                 move_widget,
             ));
-            let subscribed = unsafe { defiance_feature_sdk::services::squad_panel_refresh() }
+            let subscribed = unsafe { defiance_plugin::services::squad_panel_refresh() }
                 .is_some_and(|refresh| unsafe {
                     (refresh.subscribe)(Some(meter::panel_refresh), core::ptr::null_mut()) != 0
                 });
@@ -221,6 +242,8 @@ unsafe fn install(api: &Api) -> Result<String, InstallError> {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     let Some(host) = api.as_ref() else {
         return core::ptr::null();
@@ -238,7 +261,7 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
         Some(Err(InstallError::UnsupportedBuild(_))) => vec![],
         Some(Err(InstallError::Failed(_))) => return core::ptr::null(),
     };
-    defiance_feature_sdk::contract::build(api, patches)
+    defiance_plugin::contract::build(api, patches)
 }
 
 unsafe extern "C" fn init(api: *const Api) -> i32 {
@@ -283,5 +306,5 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
-defiance_feature_sdk::service_handshake!();
+defiance_plugin::crash_handshake!();
+defiance_plugin::service_handshake!();

@@ -28,7 +28,7 @@ pub(super) unsafe fn configure_hotkeys(api: &Api) -> Result<(), String> {
         ("restore_hotkey", "Ctrl+Alt+U"),
     ] {
         let key = std::ffi::CString::new(name).unwrap();
-        let value = (api.config_get)(b"defiance.regroup\0".as_ptr().cast(), key.as_ptr());
+        let value = (api.config_get)(c"defiance.regroup".as_ptr(), key.as_ptr());
         let text = if value.is_null() {
             default
         } else {

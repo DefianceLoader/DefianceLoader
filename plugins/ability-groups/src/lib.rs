@@ -16,7 +16,7 @@
 use defiance_api::{
     Api, PatchContractV1, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN, PATCH_KIND_ENTRY,
 };
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 
 mod native;
 mod sites;
@@ -30,7 +30,7 @@ unsafe fn log(api: &Api, level: u32, text: &str) {
 /// The loaded game.dll and its resolved sites. The widget move comes from
 /// Core's game-symbol catalog.
 unsafe fn resolve(api: &Api) -> Result<(Image<'static>, sites::Sites), String> {
-    let move_widget = defiance_feature_sdk::services::game_symbol(
+    let move_widget = defiance_plugin::services::game_symbol(
         sites::MOVE_WIDGET_SYMBOL,
         1,
         defiance_api::SYMBOL_USE_CALL,
@@ -58,7 +58,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
         .into_iter()
         .map(|(index, span)| {
             let rva = sites.rvas[index];
-            defiance_feature_sdk::contract::Patch {
+            defiance_plugin::contract::Patch {
                 module: c"game.dll",
                 rva,
                 kind: PATCH_KIND_ENTRY,
@@ -67,7 +67,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
             }
         })
         .collect();
-    unsafe { defiance_feature_sdk::contract::build(api, patches) }
+    unsafe { defiance_plugin::contract::build(api, patches) }
 }
 
 unsafe extern "C" fn init(api: *const Api) -> i32 {
@@ -112,8 +112,10 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     unsafe { patch_contract(api) }
 }
-defiance_feature_sdk::crash_handshake!();
-defiance_feature_sdk::service_handshake!();
+defiance_plugin::crash_handshake!();
+defiance_plugin::service_handshake!();

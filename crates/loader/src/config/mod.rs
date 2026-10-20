@@ -4,11 +4,12 @@
 //!
 //! `defiance-loader.ini` beside the executable is bootstrap only (`root`, and
 //! the legacy `plugins` override). Everything else lives under `root`:
-//! `config/<group>.ini`, `logs/`, `plugins/`. Core parses and validates; a
+//! `config/settings.ini`, `logs/`, `plugins/`. Core parses and validates; a
 //! plugin only declares settings. The plugin-facing contract is in
 //! `docs/plugin-api.md`.
 
 pub mod builtin;
+pub mod consolidation;
 pub mod defaults;
 pub mod migration;
 pub mod parse;
@@ -16,6 +17,7 @@ pub mod paths;
 pub mod schema;
 pub mod snapshot;
 
+pub use consolidation::SETTINGS_FILE;
 pub use paths::Paths;
 pub use snapshot::{Declared, GroupInput, Snapshot};
 
@@ -60,7 +62,7 @@ pub fn game_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Read one group file. `None` means it does not exist; `Some(Err(..))` means
+/// Read one settings file. `None` means it does not exist; `Some(Err(..))` means
 /// it exists but could not be read or decoded (which is not the same thing).
 fn read_group(path: &Path) -> Option<Result<String, String>> {
     match std::fs::read(path) {
@@ -73,6 +75,28 @@ fn read_group(path: &Path) -> Option<Result<String, String>> {
     }
 }
 
+/// Fill [`Paths::extra_plugin_dirs`] from `[loader] extra_plugin_dirs`. The
+/// catalog has to exist before defaults are generated (manifests declare
+/// settings), so this reads `settings.ini` first, or `core.ini` before migration.
+/// The legacy unsectioned bootstrap key is the fallback. A file that is
+/// missing or unreadable here means no extra folders: the full read reports
+/// it. Returns the warnings for refused entries.
+fn read_extra_plugin_dirs(paths: &mut Paths, bootstrap: &parse::Document) -> Vec<String> {
+    let core = read_group(&paths.config_dir.join(SETTINGS_FILE))
+        .or_else(|| read_group(&paths.config_dir.join("core.ini")))
+        .and_then(Result::ok)
+        .map(|text| parse::parse(&text));
+    let value = core
+        .as_ref()
+        .and_then(|doc| doc.lookup(builtin::LOADER_SECTION, paths::EXTRA_PLUGIN_DIRS))
+        .or_else(|| bootstrap.top(paths::EXTRA_PLUGIN_DIRS))
+        .map(|(entry, _)| entry.value.clone())
+        .unwrap_or_default();
+    let (dirs, warnings) = paths::parse_extra_plugin_dirs(&value, &paths.plugin_dir);
+    paths.extra_plugin_dirs = dirs;
+    warnings
+}
+
 /// Everything reading the files produced, before validation.
 struct Discovered {
     paths: Paths,
@@ -83,16 +107,14 @@ struct Discovered {
     catalog: manifest::Catalog,
 }
 
-/// Load the whole configuration, once. Writes a missing bootstrap and missing
-/// group files with commented defaults; never rewrites an existing file.
+/// Load the whole configuration, once. Consolidate legacy files and add only
+/// missing declarations, preserving existing settings and comments.
 pub fn load() -> &'static Snapshot {
     SNAPSHOT.get_or_init(load_once)
 }
 
-/// Read the bootstrap and every group file. With `generate`, a missing file is
-/// written with its commented defaults; without it (the read-only inspection a
-/// report uses), a missing file simply becomes an in-memory default and nothing
-/// on disk is touched.
+/// Read the bootstrap and settings. Generation consolidates legacy groups and
+/// adds commented defaults; inspection reads the existing layout without writes.
 fn read(exe_dir: &Path, generate: bool) -> Discovered {
     let bootstrap_path = exe_dir.join(paths::BOOTSTRAP_FILE);
     let mut failures = Vec::new();
@@ -117,25 +139,32 @@ fn read(exe_dir: &Path, generate: bool) -> Discovered {
             issue.message
         ));
     }
-    let (paths, warnings) = Paths::resolve(exe_dir, &bootstrap);
+    let (mut paths, warnings) = Paths::resolve(exe_dir, &bootstrap);
     for warning in &warnings {
         crate::log::warn(warning);
+    }
+    for warning in read_extra_plugin_dirs(&mut paths, &bootstrap) {
+        crate::log::warn(&warning);
     }
     if !bootstrap.issues.is_empty() {
         failures.push("bootstrap configuration is not parseable".into());
     }
-    match migration::read_state(&paths.config_dir) {
+    let schema = match migration::read_state(&paths.config_dir) {
         Ok(state) => {
             if let Err(reason) = migration::check_supported(&state) {
                 failures.push(reason);
             }
+            state.schema_version
         }
-        Err(e) => failures.push(format!("could not read config metadata: {e}")),
-    }
+        Err(e) => {
+            failures.push(format!("could not read config metadata: {e}"));
+            migration::SCHEMA_VERSION
+        }
+    };
     // Do not create or interpret configuration owned by an unsupported schema.
     if !failures.is_empty() {
         return Discovered {
-            catalog: manifest::catalog(&paths.plugin_dir),
+            catalog: manifest::catalog_dirs(&paths.plugin_dirs()),
             paths,
             bootstrap,
             inputs: Vec::new(),
@@ -159,10 +188,9 @@ fn read(exe_dir: &Path, generate: bool) -> Discovered {
         }
     }
 
-    // Third-party managed plugins declare their settings and config group in
-    // their manifests; core resolves them from the same group files as the
-    // built-ins, so a shared group's sections all live in one file.
-    let catalog = manifest::catalog(&paths.plugin_dir);
+    // Manifest groups identify legacy sources only; every current declaration
+    // resolves from its own section of the shared settings file.
+    let catalog = manifest::catalog_dirs(&paths.plugin_dirs());
     let (extras, extra_groups) = manifest_declarations(&catalog);
     let mut groups: Vec<String> = builtin::GROUPS
         .iter()
@@ -174,62 +202,52 @@ fn read(exe_dir: &Path, generate: bool) -> Discovered {
         }
     }
 
-    let mut inputs = Vec::new();
-    for group in &groups {
-        let group = group.as_str();
-        let path = paths.config_dir.join(format!("{group}.ini"));
-        let input = match read_group(&path) {
-            None if !generate => GroupInput::missing(group, path.clone()),
-            None => {
-                let defaults = complete_group("", group, &bootstrap, &extras);
-                match save_defaults(&path, None, &defaults) {
-                    Ok(()) => {
-                        crate::log::info(&format!("wrote {} with the defaults", path.display()));
-                        GroupInput::present(group, path.clone(), &defaults)
-                    }
-                    Err(e) => {
-                        crate::log::warn(&format!(
-                            "could not write {}: {e}; using in-memory defaults (unsaved)",
-                            path.display()
-                        ));
-                        GroupInput::missing(group, path.clone())
-                    }
-                }
+    let settings_path = paths.config_dir.join(SETTINGS_FILE);
+    let mut generate_settings = generate;
+    if generate && read_group(&settings_path).is_none() {
+        let result = consolidation::plan(&paths.config_dir).and_then(|plan| {
+            migration::apply(&plan).map_err(|error| error.to_string())?;
+            if let Some(change) = plan.changes.first() {
+                crate::log::info(&format!(
+                    "consolidated configuration into {}",
+                    settings_path.display()
+                ));
+                consolidation::archive_sources(&paths.config_dir, &change.after, &change.after)?;
             }
-            Some(Ok(text)) => {
-                let after = if generate {
-                    complete_group(&text, group, &bootstrap, &extras)
-                } else {
-                    text.clone()
-                };
-                if after != text {
-                    match save_defaults(&path, Some(&text), &after) {
-                        Ok(()) => {
-                            crate::log::info(&format!(
-                                "added missing settings to {}",
-                                path.display()
-                            ));
-                            GroupInput::present(group, path.clone(), &after)
-                        }
-                        Err(e) => {
-                            crate::log::warn(&format!(
-                                "could not extend {}: {e}; missing defaults remain in memory",
-                                path.display()
-                            ));
-                            GroupInput::present(group, path.clone(), &text)
-                        }
-                    }
-                } else {
-                    GroupInput::present(group, path.clone(), &text)
-                }
-            }
-            Some(Err(reason)) => {
-                crate::log::error(&format!("{reason}: {}", path.display()));
-                GroupInput::unreadable(group, path.clone(), &reason)
-            }
-        };
-        inputs.push(input);
+            Ok(())
+        });
+        if let Err(error) = result {
+            crate::log::warn(&format!("could not finish configuration consolidation: {error}; retaining the available configuration"));
+            generate_settings = false;
+        }
     }
+    if generate_settings && schema < migration::UNKNOWN_BUILD_DEFAULT_SCHEMA {
+        flip_unknown_build_default(&settings_path, &bootstrap);
+    }
+    let settings = read_group(&settings_path);
+    let inputs = if settings.is_some() || generate_settings {
+        vec![settings_input(
+            &settings_path,
+            settings,
+            generate_settings,
+            &bootstrap,
+            &extras,
+        )]
+    } else {
+        // Read-only inspection and a refused migration keep the original
+        // group boundaries, including their per-group failure isolation.
+        groups
+            .iter()
+            .map(|group| {
+                let path = paths.config_dir.join(format!("{group}.ini"));
+                match read_group(&path) {
+                    None => GroupInput::missing(group, path),
+                    Some(Ok(text)) => GroupInput::present(group, path, &text),
+                    Some(Err(reason)) => GroupInput::unreadable(group, path, &reason),
+                }
+            })
+            .collect()
+    };
     Discovered {
         paths,
         bootstrap,
@@ -237,6 +255,38 @@ fn read(exe_dir: &Path, generate: bool) -> Discovered {
         extras,
         failures,
         catalog,
+    }
+}
+
+/// Materialize only missing declarations; failed writes retain the exact
+/// original snapshot and resolve any missing declarations from defaults.
+fn settings_input(
+    path: &Path,
+    source: Option<Result<String, String>>,
+    generate: bool,
+    bootstrap: &parse::Document,
+    extras: &[Declared],
+) -> GroupInput {
+    let before = match source {
+        Some(Err(reason)) => return GroupInput::unreadable("settings", path.into(), &reason),
+        Some(Ok(text)) => Some(text),
+        None => None,
+    };
+    if generate {
+        let after = complete_settings(before.as_deref().unwrap_or_default(), bootstrap, extras);
+        if before.as_deref() != Some(&after) {
+            match save_defaults(path, before.as_deref(), &after) {
+                Ok(()) => return GroupInput::present("settings", path.into(), &after),
+                Err(error) => crate::log::warn(&format!(
+                    "could not update {}: {error}; missing defaults remain in memory",
+                    path.display()
+                )),
+            }
+        }
+    }
+    match before {
+        Some(text) => GroupInput::present("settings", path.into(), &text),
+        None => GroupInput::missing("settings", path.into()),
     }
 }
 
@@ -289,25 +339,22 @@ fn leak_setting(owner: &str, group: &str, setting: &manifest::ManifestSetting) -
     }
 }
 
-/// One declaration path for new files and upgrades, including shared groups.
-fn complete_group(
+/// One declaration path for new files and upgrades, with a section per plugin.
+pub fn complete_settings(
     existing: &str,
-    group: &str,
     bootstrap: &parse::Document,
     extras: &[Declared],
 ) -> String {
-    let mut declared: Vec<(&str, &SettingDecl)> = defaults::blocks(group)
+    let mut declared: Vec<(&str, &SettingDecl)> = defaults::blocks("core")
         .into_iter()
         .flat_map(|(owner, settings)| settings.iter().map(move |decl| (owner, decl)))
         .collect();
-    declared.extend(
-        extras
-            .iter()
-            .filter(|e| e.group == group)
-            .map(|e| (e.owner, e.decl)),
-    );
+    declared.extend(extras.iter().map(|e| (e.owner, e.decl)));
     let initial = if existing.is_empty() {
-        format!("; DefianceLoader configuration: {group}.\n; Edit, save, and restart the game to apply changes.\n")
+        "; DefianceLoader settings. Each plugin has its own section.\n\
+         ; Edit and save to apply supported live changes when enabled under [loader].\n\
+         ; Settings marked restart required take effect on the next game start.\n"
+            .to_string()
     } else {
         existing.to_string()
     };
@@ -438,12 +485,16 @@ fn load_once() -> Snapshot {
         Ok(state) => {
             if let Err(reason) = migration::check_supported(&state) {
                 crate::log::error(&reason);
-            } else if state.schema_version == 0 {
+            } else if state.schema_version < migration::SCHEMA_VERSION {
                 let pending = legacy_pending(&bootstrap, &inputs);
-                if pending {
+                if !paths.config_dir.join(SETTINGS_FILE).is_file() {
+                    crate::log::warn(
+                        "settings.ini could not be saved; configuration schema is unchanged",
+                    );
+                } else if pending {
                     crate::log::warn(
                         "legacy loader settings are still in defiance-loader.ini; \
-                         an explicit migration can move them into core.ini",
+                         an explicit migration can move them into settings.ini",
                     );
                 } else if let Err(e) =
                     migration::write_state(&paths.config_dir, &migration::State::default())
@@ -458,10 +509,42 @@ fn load_once() -> Snapshot {
     snapshot
 }
 
+/// Give an untouched generated `allow_unknown_build = false` in `path` the new
+/// default ([`migration::plan_unknown_build_default`]). A file that cannot be
+/// read or written keeps its value, with a warning.
+fn flip_unknown_build_default(path: &Path, bootstrap: &parse::Document) {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+        Err(e) => {
+            crate::log::warn(&format!("could not read {}: {e}", path.display()));
+            return;
+        }
+    };
+    let plan = migration::plan_unknown_build_default(bootstrap, path, Some(&text));
+    if plan.is_empty() {
+        return;
+    }
+    match migration::apply(&plan) {
+        Ok(()) => crate::log::info(&format!(
+            "{}: allow_unknown_build was the old generated default, false; \
+             it now has the new default, true",
+            path.display()
+        )),
+        Err(e) => crate::log::warn(&format!(
+            "could not give allow_unknown_build its new default: {e}; keeping false"
+        )),
+    }
+}
+
 /// Whether the bootstrap still holds a loader key that has no explicit value
-/// in its group file, or `[loader]` still holds a performance setting.
+/// in settings, or `[loader]` still holds a performance setting.
 fn legacy_pending(bootstrap: &parse::Document, inputs: &[GroupInput]) -> bool {
-    let Some(core) = inputs.iter().find(|input| input.group == "core") else {
+    let Some(core) = inputs
+        .iter()
+        .find(|input| input.group == "settings")
+        .or_else(|| inputs.iter().find(|input| input.group == "core"))
+    else {
         return false;
     };
     let document = core
@@ -743,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn first_run_writes_the_bootstrap_and_every_group_file() {
+    fn first_run_writes_the_bootstrap_and_one_settings_file() {
         let base = unique_dir("first-run");
         let exe = base.join("bin");
         std::fs::create_dir_all(&exe).unwrap();
@@ -752,13 +835,9 @@ mod tests {
         assert!(exe.join(paths::BOOTSTRAP_FILE).is_file());
         // The default root is a sibling of bin.
         let config = base.join("DefianceLoader").join("config");
-        for group in builtin::GROUPS {
-            assert!(
-                config.join(format!("{group}.ini")).is_file(),
-                "{group} missing"
-            );
-        }
-        // And the generated files validate against the schema.
+        assert!(config.join(SETTINGS_FILE).is_file());
+        assert_eq!(std::fs::read_dir(&config).unwrap().count(), 1);
+        // The generated sections validate against the schema.
         let snapshot = Snapshot::build_with_extras(
             discovered.paths.clone(),
             &discovered.inputs,
@@ -782,7 +861,7 @@ mod tests {
             let config = paths::resolve_against(&exe, root).join("config");
             std::fs::create_dir_all(&config).unwrap();
             std::fs::write(
-                config.join("diagnostics.ini"),
+                config.join(SETTINGS_FILE),
                 "[defiance.diagnostics]\nprobe_file = selection.json\n",
             )
             .unwrap();
@@ -840,7 +919,7 @@ mod tests {
         std::fs::create_dir_all(&exe).unwrap();
         std::fs::write(exe.join(paths::BOOTSTRAP_FILE), "root = data\n").unwrap();
         let first = discover(&exe);
-        let core = exe.join("data").join("config").join("core.ini");
+        let core = exe.join("data").join("config").join(SETTINGS_FILE);
         let edited = "; my own comment\n[loader]\nwait = 7\n";
         std::fs::write(&core, edited).unwrap();
         let second = discover(&exe);
@@ -904,12 +983,12 @@ mod tests {
             host_abi(r#"{"schema":1,"id":"author.demo","dll":"demo.dll","version":"1.0.0","abi":5,"group":"author.demo","settings":[{"key":"enabled","type":"bool","default":"true","description":"Toggle."},{"key":"token","type":"text","default":"","description":"Secret.","sensitive":true}],"depends":[],"conflicts":[]}"#),
         )
         .unwrap();
-        // The first load generates the third-party group with its defaults.
+        // The first load generates the third-party section with its defaults.
         let _ = discover(&exe);
-        let group = exe.join("data").join("config").join("author.demo.ini");
+        let group = exe.join("data").join("config").join(SETTINGS_FILE);
         assert!(
             group.is_file(),
-            "the third-party group file was not generated"
+            "the shared settings file was not generated"
         );
         assert!(std::fs::read_to_string(&group)
             .unwrap()
@@ -931,6 +1010,58 @@ mod tests {
     }
 
     #[test]
+    fn extra_plugin_dirs_add_a_build_folder_to_the_catalog() {
+        let base = unique_dir("extra-dirs");
+        let exe = base.join("bin");
+        std::fs::create_dir_all(&exe).unwrap();
+        std::fs::write(exe.join(paths::BOOTSTRAP_FILE), "root = data\n").unwrap();
+        std::fs::create_dir_all(exe.join("data").join("plugins")).unwrap();
+        let out = base.join("dev").join("target").join("release");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("demo.dll"), b"fixture; never loaded here").unwrap();
+        std::fs::write(
+            out.join("demo.plugin.json"),
+            host_abi(r#"{"schema":1,"id":"author.demo","dll":"demo.dll","version":"1.0.0","abi":5,"group":"author.demo","settings":[{"key":"enabled","type":"bool","default":"true","description":"Toggle."}],"depends":[],"conflicts":[]}"#),
+        )
+        .unwrap();
+        // The first load seeds settings.ini with an empty list; name the folder
+        // there unquoted, backslashes and all, as a user would.
+        let _ = discover(&exe);
+        let core = exe.join("data").join("config").join(SETTINGS_FILE);
+        let seeded = std::fs::read_to_string(&core).unwrap();
+        assert!(seeded.contains("extra_plugin_dirs = \"\"\n"), "{seeded}");
+        std::fs::write(
+            &core,
+            seeded.replace(
+                "extra_plugin_dirs = \"\"\n",
+                &format!("extra_plugin_dirs = {}\n", out.display()),
+            ),
+        )
+        .unwrap();
+
+        let snapshot = discover(&exe).paths;
+        assert_eq!(snapshot.extra_plugin_dirs, vec![out.clone()]);
+        let snapshot = inspect(&exe);
+        assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
+        let entry = snapshot
+            .catalog
+            .entries
+            .iter()
+            .find(|entry| entry.id() == "author.demo")
+            .expect("the build folder's plugin is in the catalog");
+        assert_eq!(entry.path, out.join("demo.dll"));
+        assert_eq!(snapshot.enabled("author.demo"), Some(true));
+        assert!(exe
+            .join("data")
+            .join("config")
+            .join(SETTINGS_FILE)
+            .is_file());
+        assert!(snapshot
+            .report()
+            .contains(&format!("plugins+ {}", out.display())));
+    }
+
+    #[test]
     fn mixed_case_sidecar_extensions_still_declare_their_group() {
         let base = unique_dir("mixed-case");
         let exe = base.join("bin");
@@ -947,7 +1078,7 @@ mod tests {
         )
         .unwrap();
         let _ = discover(&exe);
-        let group = exe.join("data").join("config").join("author.demo.ini");
+        let group = exe.join("data").join("config").join(SETTINGS_FILE);
         assert!(
             group.is_file(),
             "the mixed-case sidecar did not declare its group"
@@ -1062,7 +1193,7 @@ mod startup_regressions {
         fn snapshot(&self, config: &str) -> &'static Snapshot {
             let directory = self.0.join("DefianceLoader/config");
             std::fs::create_dir_all(&directory).unwrap();
-            std::fs::write(directory.join("test.ini"), config).unwrap();
+            std::fs::write(directory.join(SETTINGS_FILE), config).unwrap();
             Box::leak(Box::new(self.load().0))
         }
     }
@@ -1098,6 +1229,82 @@ mod startup_regressions {
     }
 
     #[test]
+    fn startup_migrates_every_legacy_file_and_preserves_originals() {
+        let f = Fixture::new();
+        let dir = f.0.join("DefianceLoader/config");
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = "; loader preference\n[loader]\nwait=7\n";
+        let infantry = "\u{feff}; custom selection\r\n[defiance.selection]\r\nenabled=false\r\n";
+        let absent = "; keep for reinstall\n[author.absent]\ncustom=preserved";
+        for (name, text) in [
+            ("core", core),
+            ("infantry", infantry),
+            ("author.absent", absent),
+        ] {
+            std::fs::write(dir.join(format!("{name}.ini")), text).unwrap();
+        }
+        // Inspection reports the existing layout and never starts migration.
+        assert_eq!(
+            inspect(&f.0.join("bin")).enabled("defiance.selection"),
+            Some(false)
+        );
+        assert!(!dir.join(SETTINGS_FILE).exists());
+        let (snapshot, _) = f.load();
+        assert!(snapshot.problems.is_empty(), "{:?}", snapshot.problems);
+        assert_eq!(snapshot.integer("loader", "wait"), Some(7));
+        assert_eq!(snapshot.enabled("defiance.selection"), Some(false));
+        let settings = std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap();
+        assert!(settings.contains("; keep for reinstall"));
+        assert_eq!(
+            parse::parse(&settings)
+                .lookup("author.absent", "custom")
+                .unwrap()
+                .0
+                .value,
+            "preserved"
+        );
+        for (name, text) in [
+            ("core", core),
+            ("infantry", infantry),
+            ("author.absent", absent),
+        ] {
+            assert!(!dir.join(format!("{name}.ini")).exists());
+            assert_eq!(
+                std::fs::read_to_string(dir.join(format!("{name}.ini.defiance-backup"))).unwrap(),
+                text
+            );
+        }
+        f.load();
+        assert_eq!(
+            std::fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap(),
+            settings
+        );
+        // A stale group file cannot override the now authoritative file.
+        std::fs::write(
+            dir.join("infantry.ini"),
+            "[defiance.selection]\nenabled=true\n",
+        )
+        .unwrap();
+        assert_eq!(f.load().0.enabled("defiance.selection"), Some(false));
+    }
+
+    #[test]
+    fn migration_write_failure_keeps_legacy_values_and_sources() {
+        let f = Fixture::new();
+        let dir = f.0.join("DefianceLoader/config");
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = "[defiance.selection]\nenabled=false\n";
+        std::fs::write(dir.join("infantry.ini"), original).unwrap();
+        std::fs::create_dir(dir.join("settings.tmp")).unwrap();
+        assert_eq!(f.load().0.enabled("defiance.selection"), Some(false));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("infantry.ini")).unwrap(),
+            original
+        );
+        assert!(!dir.join(SETTINGS_FILE).exists());
+    }
+
+    #[test]
     fn shared_manifest_defaults_upgrade_without_overwriting_or_repeating() {
         let f = Fixture::new();
         let plugins = f.0.join("DefianceLoader/plugins");
@@ -1119,7 +1326,7 @@ mod startup_regressions {
                 .as_deref(),
             Some("Ctrl+Alt+R")
         );
-        let ini = f.0.join("DefianceLoader/config/infantry.ini");
+        let ini = f.0.join("DefianceLoader/config/settings.ini");
         let first = std::fs::read_to_string(&ini).unwrap();
         assert!(first.contains("regroup_hotkey = Ctrl+Alt+R"));
         let manifest = crate::manifest::parse(
@@ -1187,7 +1394,7 @@ mod startup_regressions {
         let f = Fixture::new();
         let dir = f.0.join("DefianceLoader/config");
         std::fs::create_dir_all(&dir).unwrap();
-        let ini = dir.join("infantry.ini");
+        let ini = dir.join(SETTINGS_FILE);
         let original = "[defiance.selection]\nenabled=false\n";
         std::fs::write(&ini, original).unwrap();
         // Occupy the temporary replacement path to force a write failure.
@@ -1219,7 +1426,7 @@ mod startup_regressions {
                 snapshot::Provenance::Bootstrap { .. }
             ));
         }
-        let core = f.0.join("DefianceLoader/config/core.ini");
+        let core = f.0.join("DefianceLoader/config/settings.ini");
         let original = std::fs::read_to_string(&core).unwrap();
         let bootstrap = parse::parse("wait=7\nallow_unknown_build=true\n");
         migration::apply(&migration::plan_loader_keys(
@@ -1238,12 +1445,57 @@ mod startup_regressions {
     }
 
     #[test]
+    fn startup_gives_an_old_generated_unknown_build_default_the_new_one() {
+        let old_help = defaults::setting_help(
+            "Allow Core to attempt loading gameplay changes on an unrecognized game version. Leave false for normal play; true does not guarantee compatibility or bypass every plugin's version checks. Restart required.",
+            "false",
+            "\r\n",
+        );
+        let old = format!("[loader]\r\n{old_help}allow_unknown_build = false\r\n");
+        for (schema, flips) in [(None, true), (Some(1), true), (Some(2), false)] {
+            let f = Fixture::new();
+            let directory = f.0.join("DefianceLoader/config");
+            std::fs::create_dir_all(&directory).unwrap();
+            let core = directory.join(SETTINGS_FILE);
+            std::fs::write(&core, &old).unwrap();
+            if let Some(schema_version) = schema {
+                migration::write_state(&directory, &migration::State { schema_version }).unwrap();
+            }
+            let (snapshot, _) = f.load();
+            assert_eq!(
+                snapshot.text("loader", "allow_unknown_build").as_deref(),
+                Some(if flips { "true" } else { "false" }),
+                "schema {schema:?}"
+            );
+            let text = std::fs::read_to_string(&core).unwrap();
+            assert_eq!(
+                text.contains("allow_unknown_build = true\r\n"),
+                flips,
+                "{text}"
+            );
+            if flips {
+                assert_eq!(
+                    std::fs::read_to_string(core.with_extension("defiance-backup")).unwrap(),
+                    old
+                );
+            }
+            // A false the user writes afterwards stays false.
+            std::fs::write(&core, text.replace("= true", "= false")).unwrap();
+            let (snapshot, _) = f.load();
+            assert_eq!(
+                snapshot.text("loader", "allow_unknown_build").as_deref(),
+                Some("false")
+            );
+        }
+    }
+
+    #[test]
     fn performance_settings_left_in_loader_keep_applying_until_migrated() {
         let f = Fixture::new();
         std::fs::write(f.0.join("bin/defiance-loader.ini"), "tree_sway=half\n").unwrap();
         let directory = f.0.join("DefianceLoader/config");
         std::fs::create_dir_all(&directory).unwrap();
-        let core = directory.join("core.ini");
+        let core = directory.join(SETTINGS_FILE);
         std::fs::write(
             &core,
             "[loader]\ngrass_sort = engine\nview_sort = engine\n\

@@ -7,7 +7,7 @@
 //! calls and its `1.0f` constant wildcarded, so every struct offset the detour
 //! in [`crate::native`] reads or writes is fixed: a build that changed the
 //! algorithm or the layout does not match, and nothing is hooked.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 /// The entry instructions the hook relocates.
 pub(crate) const ENTRY_BEFORE: &[u8] =
@@ -52,8 +52,8 @@ mod tests {
 
     /// The rvas the per-build hash table held before the plugin resolved its
     /// site, in [`BUILDS`] order.
-    const TABLE: [usize; 7] = [
-        0x124be0, 0x124c70, 0x12fd30, 0x12fdc0, 0x12fd30, 0x12fdc0, 0x12fd30,
+    const TABLE: [usize; 8] = [
+        0x124be0, 0x124c70, 0x12fd30, 0x12fdc0, 0x12fd30, 0x12fdc0, 0x12fd30, 0x12fdc0,
     ];
 
     #[test]

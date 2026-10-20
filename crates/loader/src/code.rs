@@ -92,7 +92,7 @@ pub fn alloc_near(hint: usize, size: usize) -> Result<usize, String> {
     for step in 1..REACH {
         for candidate in [
             base.wrapping_add(step * GRANULARITY),
-            base.checked_sub(step * GRANULARITY).unwrap_or(0),
+            base.saturating_sub(step * GRANULARITY),
         ] {
             if candidate == 0 {
                 continue;

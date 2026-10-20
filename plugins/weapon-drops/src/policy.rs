@@ -111,9 +111,9 @@ pub fn parse_settings(ammo_policy: &str, death_ammo: &str) -> Result<Settings, S
 /// # Safety
 /// `api` must be the pointer supplied by the loader during plugin initialization.
 pub unsafe fn configure(api: &Api) -> Result<Settings, String> {
-    let ammo_policy = unsafe { defiance_feature_sdk::string(api, PLUGIN_ID, "ammo_policy") }
+    let ammo_policy = unsafe { defiance_plugin::string(api, PLUGIN_ID, "ammo_policy") }
         .map_err(|error| format!("cannot read ammo_policy: {error}"))?;
-    let death_ammo = unsafe { defiance_feature_sdk::string(api, PLUGIN_ID, "death_ammo") }
+    let death_ammo = unsafe { defiance_plugin::string(api, PLUGIN_ID, "death_ammo") }
         .map_err(|error| format!("cannot read death_ammo: {error}"))?;
     let settings = parse_settings(&ammo_policy, &death_ammo)?;
     AMMO_POLICY.store(settings.ammo_policy.code(), Ordering::Release);

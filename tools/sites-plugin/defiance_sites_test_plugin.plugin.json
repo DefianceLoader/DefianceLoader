@@ -1,0 +1,22 @@
+{
+  "$schema": "../../schema/plugin.schema.json",
+  "schema": 1,
+  "id": "test.plugin-host.sites",
+  "dll": "defiance_sites_test_plugin.dll",
+  "version": "0.1.0",
+  "abi": 5,
+  "group": "tests",
+  "hot_reload": false,
+  "multiplayer_safe": false,
+  "patch_contract": false,
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "bool",
+      "default": "true",
+      "description": "Test plugin for defiance-plugin-host: resolves sites through Core's sites service. Never ship it."
+    }
+  ],
+  "depends": [{ "id": "defiance.core" }],
+  "conflicts": []
+}

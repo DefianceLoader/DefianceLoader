@@ -6,7 +6,7 @@ count, rank and experience, and the ammo menu lists its weapons and ammunition
 with their counts, as for your own squads. The game's reduced panel shows only
 the squad's name, its relation and a weapon-type icon.
 
-Settings, under `[defiance.unit-inspection]` in `DefianceLoader/config/infantry.ini`:
+Settings, under `[defiance.unit-inspection]` in `DefianceLoader/config/settings.ini`:
 
 - `show_allied`, `show_neutral`, `show_enemy` (all on): whose details show.
   Abandoned squads count as neutral.
@@ -35,3 +35,15 @@ the 2026 game updates (GOG and Steam). It finds its code by signature; on
 older builds, or an update whose code it does not recognise, it logs a warning
 and changes nothing. It blocks online multiplayer while active,
 like the other gameplay plugins.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| game.dll | ammunition_menu_fill_slot | function entry | 0x3f480 |
+| game.dll | `AmmunitionMenu::vfunc_15` | call site | 0x3fbea |
+| game.dll | `AmmunitionMenu::vfunc_7` | mid-function hook | 0x40022 |
+| game.dll | `UnitInfoMenuSquad::vfunc_1` | mid-function hook | 0x351918 |
+| game.dll | gui_unit_info_menu_update_relation_label | function entry | 0x375130 |

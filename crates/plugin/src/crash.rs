@@ -8,7 +8,7 @@ macro_rules! crash_handshake {
     () => {
         #[no_mangle]
         pub unsafe extern "C" fn defiance_plugin_crash_v1(
-            report: unsafe extern "C" fn(*const u8, usize),
+            report: $crate::defiance_api::CrashReportFnV1,
         ) {
             unsafe {
                 $crate::crash::install(report);
@@ -19,7 +19,7 @@ macro_rules! crash_handshake {
 /// # Safety
 /// The callback must remain valid for the process lifetime, accept borrowed
 /// bytes synchronously, and avoid locks/allocations in a failing process.
-pub unsafe fn install(report: unsafe extern "C" fn(*const u8, usize)) {
+pub unsafe fn install(report: defiance_api::CrashReportFnV1) {
     std::panic::set_hook(Box::new(move |info| {
         struct Buffer {
             bytes: [u8; 2048],

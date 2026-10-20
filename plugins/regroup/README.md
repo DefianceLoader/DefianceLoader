@@ -72,7 +72,7 @@ a build where its code does not match, it logs a warning and installs nothing.
 It adds ten owned hooks and does not modify game files on disk.
 
 Regroup is disabled by default. To opt in, set `enabled = true` in
-`[defiance.regroup]` in `config/infantry.ini` and restart. To disable it, set
+`[defiance.regroup]` in `config/settings.ini` and restart. To disable it, set
 `enabled = false` or remove its two plugin files and restart. Preserve existing
 configuration files when upgrading; an existing explicit setting still wins.
 
@@ -144,7 +144,7 @@ startup log includes `dormant icon fix 6`. Confirmed in game.
 
 ## Configurable hotkeys (iteration 7)
 
-In `DefianceLoader/config/infantry.ini`, add these entries to the existing section:
+In `DefianceLoader/config/settings.ini`, add these entries to the existing section:
 
 ```ini
 [defiance.regroup]
@@ -186,12 +186,12 @@ the game. Held-key repeat is ignored; existing foreground/UI-capture guards appl
 
 The package includes `regroup-hotkeys.ini.example` as a reference. With the
 updated loader, startup inserts missing entries and their key-list comments into
-`config/infantry.ini` automatically. Existing bindings are preserved. Older
+`config/settings.ini` automatically. Existing bindings are preserved. Older
 loaders require merging the example into the existing section manually.
 
 ## Configurable limits
 
-In DefianceLoader/config/infantry.ini:
+In DefianceLoader/config/settings.ini:
 
 ~~~ini
 [defiance.regroup]
@@ -214,8 +214,9 @@ capacity. For example, 8 retains the previous cap. Invalid values refuse plugin
 initialization before hooks. All settings require a full game restart.
 
 Regroup asks Core's ammo-menu service at operation time, so plugin initialization
-order does not matter. It never reads weapons.ini. An absent, disabled or failed
-expanded menu leaves Core reporting nine. Logs show effective caps on hotkey use.
+order does not matter. It uses Core's ammo-menu service to learn the installed
+capacity. An absent, disabled or failed expanded menu leaves Core reporting
+nine. Logs show effective caps on hotkey use.
 
 Per-soldier ammunition overrides still have only eight bits. If sorting the
 combined pool moves a pinned ammo type past slot eight, its individual override
@@ -307,3 +308,20 @@ Offline coverage reproduces the original UI null entries using both supported
 builds' machine code, and tests replacement exports through 64 members with
 fresh/reused vectors. That broader test coverage is preparation for future
 command conversion, not a claim of live support above 20.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| game.dll | `SquadHoverIcon::vfunc_31` | function entry | 0x1df2c0 |
+| game.dll | main_options_menu_input_event_callback | function entry | 0x2ec6e0 |
+| logic.dll | `AiUtilsImpl::vfunc_63` | function entry | 0x118360 |
+| logic.dll | squad_perk_refresh_roster | function entry | 0x3433a0 |
+| logic.dll | squad_ai_facet_update | function entry | 0x454830 |
+| logic.dll | squad_ai_facet_cleanup_when_empty | function entry | 0x454c80 |
+| logic.dll | squad_holder_facet_construct | call site | 0x459df2 |
+| logic.dll | FUN_18045ad50 | call site | 0x45b32d |
+| logic.dll | `SquadHolderFacet::vfunc_10` | call site | 0x45d6f2 |
+| logic.dll | world_spawn_entity_from_script_data | call site | 0x52b68a |

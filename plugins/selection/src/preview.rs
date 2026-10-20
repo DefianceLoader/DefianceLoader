@@ -202,7 +202,7 @@ mod tests {
 
     #[test]
     fn missing_parts_are_left_alone() {
-        let part = vec![0usize; 16];
+        let part = [0usize; 16];
         assert_eq!(unsafe { dim_material(0, 1) }, 0);
         assert_eq!(unsafe { dim_material(part.as_ptr() as usize, 1) }, 0);
     }

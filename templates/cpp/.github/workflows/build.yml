@@ -1,0 +1,56 @@
+# Builds the plugin, checks its manifest against the schema, and packages the
+# zip players install. Pushing a tag vMAJOR.MINOR.PATCH that matches the
+# manifest's version publishes that zip as a GitHub release.
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cmake -S . -B build -A x64
+          cmake --build build --config Release
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check the manifest
+        run: |
+          python -m pip install --quiet check-jsonschema
+          check-jsonschema --schemafile schema/plugin.schema.json {{crate}}.plugin.json
+
+      - name: Package
+        id: package
+        run: |
+          $zip = ./package.ps1
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: {{name}}
+          path: ${{ steps.package.outputs.zip }}
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Content -Raw {{crate}}.plugin.json | ConvertFrom-Json).version
+          if ("${{ github.ref_name }}" -ne "v$version") {
+            throw "tag ${{ github.ref_name }} does not match the manifest's version $version"
+          }
+          gh release create "${{ github.ref_name }}" "${{ steps.package.outputs.zip }}" --generate-notes

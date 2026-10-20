@@ -11,7 +11,8 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_plugin::startup::Feature;
+use defiance_sites::Image;
 use std::collections::HashMap;
 #[cfg(feature = "tree-rate-probe")]
 use std::sync::atomic::AtomicU8;
@@ -298,11 +299,11 @@ unsafe extern "C" fn manager_update(manager: *mut c_void, dt: f32) {
             t.get()
         });
         unsafe { original(manager, dt) };
-        if tick % 1024 == 0 {
+        if tick.is_multiple_of(1024) {
             FACET_TICKS.with(|ticks| ticks.borrow_mut().retain(|_, facet| facet.last + 1 >= tick));
         }
         #[cfg(feature = "tree-distance-count")]
-        if tick % 1200 == 0 {
+        if tick.is_multiple_of(1200) {
             report_counts();
         }
         return;
@@ -587,7 +588,7 @@ pub(super) fn plan(api: &Api, mode: &str) -> Result<Plan, String> {
     })
 }
 
-pub(super) fn install(api: &Api, mode: &str) {
+pub(super) fn install(api: &Api, mode: &str) -> Feature {
     let parsed = match parse(mode) {
         Ok(parsed) => parsed,
         Err(error) => {
@@ -596,12 +597,12 @@ pub(super) fn install(api: &Api, mode: &str) {
                 LOG_WARN,
                 &format!("tree sway: `{mode}` is not a setting ({error}); engine rate retained"),
             );
-            return;
+            return Feature::Refused(format!("`{mode}` is not a setting ({error})"));
         }
     };
     // Every function resolves and matches before the first hook.
     let plan = match plan(api, mode) {
-        Ok(plan) if plan.writes.is_empty() => return,
+        Ok(plan) if plan.writes.is_empty() => return Feature::Off,
         Ok(plan) => plan,
         Err(error) => {
             crate::say(
@@ -609,7 +610,7 @@ pub(super) fn install(api: &Api, mode: &str) {
                 LOG_WARN,
                 &format!("tree sway: not a supported build ({error}); engine rate retained, no writes made"),
             );
-            return;
+            return Feature::Refused(format!("not a supported build ({error})"));
         }
     };
     // The schedule is in place before the hooks can read it.
@@ -622,7 +623,7 @@ pub(super) fn install(api: &Api, mode: &str) {
             LOG_ERROR,
             &format!("tree sway: {error}; engine rate retained, no hooks installed"),
         );
-        return;
+        return Feature::Refused(error.to_string());
     }
     FACET_HALF.store(parsed == Mode::HalfFacet, Ordering::Release);
     let message = match &parsed {
@@ -658,6 +659,7 @@ pub(super) fn install(api: &Api, mode: &str) {
         LOG_INFO,
         "tree facet half probe: OFF at startup; Ctrl+Alt+Shift+L toggles outer work",
     );
+    Feature::Active
 }
 
 #[cfg(test)]

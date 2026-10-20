@@ -3,7 +3,7 @@ use core::ffi::c_void;
 use defiance_api::{
     Api, PatchContractV1, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN, PATCH_KIND_ENTRY,
 };
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 use std::sync::atomic::Ordering;
 
 mod native;
@@ -34,7 +34,7 @@ unsafe fn resolve(api: &Api) -> Result<(*mut u8, usize), InstallError> {
 }
 
 unsafe fn configured_multiplier(api: &Api) -> Result<f32, String> {
-    let percent = defiance_feature_sdk::integer(api, ID, "braking_window_percent")
+    let percent = defiance_plugin::integer(api, ID, "braking_window_percent")
         .map_err(|error| error.to_string())?;
     native::multiplier(percent).map_err(str::to_owned)
 }
@@ -64,6 +64,8 @@ unsafe fn install(api: &Api) -> Result<String, InstallError> {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     let Some(host) = api.as_ref() else {
         return core::ptr::null();
@@ -78,7 +80,7 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
         vec![]
     } else {
         match resolve(host) {
-            Ok((_, update)) => vec![defiance_feature_sdk::contract::Patch {
+            Ok((_, update)) => vec![defiance_plugin::contract::Patch {
                 module: c"logic.dll",
                 rva: update,
                 kind: PATCH_KIND_ENTRY,
@@ -90,7 +92,7 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
             Err(InstallError::Failed(_)) => return core::ptr::null(),
         }
     };
-    defiance_feature_sdk::contract::build(api, patches)
+    defiance_plugin::contract::build(api, patches)
 }
 
 unsafe extern "C" fn init(api: *const Api) -> i32 {
@@ -131,10 +133,13 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();
 
 /// The callback's rva in a logic.dll image laid out as mapped at `base`, or
 /// -1 if it does not resolve.
+///
+/// # Safety
+/// `image` must point to `size` readable bytes for the duration of this call.
 #[cfg(feature = "parity-test")]
 #[no_mangle]
 pub unsafe extern "C" fn vehicle_arrival_test_resolve(

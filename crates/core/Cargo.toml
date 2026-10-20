@@ -6,3 +6,6 @@ edition = "2021"
 
 [lib]
 crate-type = ["lib"]
+
+[dependencies]
+defiance-sites = { path = "../sites", version = "0.1.0" }

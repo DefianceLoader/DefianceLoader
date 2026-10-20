@@ -18,7 +18,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use defiance_api::{Api, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 
 use crate::sites::Render;
 

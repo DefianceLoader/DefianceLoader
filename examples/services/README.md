@@ -9,13 +9,14 @@ plugin, `example.counter-watch`, holds and passes on in its own `watch`: a
 chain of cached tables, which the tests use to check that a hot reload keeps
 alive every old copy a startup-only holder still reaches.
 
-From the repository root:
+Build the three DLLs from this folder:
 
 ```powershell
-mise run services-test
+cargo build --release
 ```
 
-This builds the separate example workspace and the test host, runs loader/API
+In the loader's repository, `mise run services-test` (from the root) also
+builds the test host, runs loader/API
 unit tests, and exercises seven fresh-process scenarios through the production
 discovery/planning/loading path: success, disabled provider, failed provider,
 missing provider, wrong service version, undeclared dependency, and incompatible
@@ -46,7 +47,7 @@ four example files with the game closed to uninstall; optional example config
 can remain. These example DLLs are not included in the standard release ZIP.
 
 Settings are under `[example.counter]` and `[example.counter-user]` in
-`DefianceLoader/config/examples.ini`. `fail_init=true` deliberately fails the
+`DefianceLoader/config/settings.ini`. `fail_init=true` deliberately fails the
 provider after registration; `service_version=2` deliberately requests an
 unsupported table. Both are tutorial test controls, not required design patterns
 for real plugins. Restore defaults and restart after experimenting.

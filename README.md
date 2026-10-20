@@ -32,6 +32,8 @@ start, and your usual launcher or shortcut keeps working.
 - **Primary weapon drops** (experimental, off by default, GOG and Steam
   2026-09 builds): wiped squads drop their primaries, and collecting one
   re-equips the squad.
+- **Mod table merge** (experimental, off by default): mods patch game tables
+  row by row instead of replacing them.
 - **Moving infantry actions** (experimental, GOG and Steam 2026-09 builds):
   movement continues through grenade throws and weapon changes, with companion
   repairs for weapon rendering and an animation overlay for standing actions.
@@ -50,20 +52,25 @@ Download the latest [release](https://github.com/DefianceLoader/DefianceLoader/r
 and follow the [installation guide](INSTALL.md). The loader checks the game
 version at startup and changes nothing on a version it does not recognise; the
 log in `DefianceLoader/logs/defiance-loader.log` says why.
+Settings live in `DefianceLoader/config/settings.ini`; upgrades combine older
+config files there and preserve the originals as `.defiance-backup` copies.
 
 ## Documentation
 
 - [Features and controls](docs/features.md)
 - [Building from source](docs/building.md) and [development](docs/development.md)
-- [Writing a plugin](docs/plugin-authoring.md), the [plugin API](docs/plugin-api.md)
+- [Writing a plugin](docs/plugin-authoring.md), the [plugin API](docs/plugin-api.md),
+  the [game symbols](docs/game-symbols.md) Core resolves, the
+  [sites the shipped plugins hook](docs/hooked-sites.md)
   and [service examples](examples/services/README.md)
 - [Crash reports](docs/crash-reporting.md)
 
 ## Licence
 
 The loader, plugins and tools are under the [Mozilla Public License 2.0](LICENSE).
-The parts plugins build against (`crates/api`, `crates/feature-sdk`,
-`crates/build-support`, `plugins/example`, `examples/`) are under your choice of
+The parts plugins build against (`crates/api`, `crates/sites`, `crates/plugin`,
+`crates/feature-sdk`, `crates/build-support`, `plugins/example`, `examples/`)
+are under your choice of
 [MIT](LICENSE-MIT) or [Apache 2.0](LICENSE-APACHE), so plugins can use any
 licence. Each crate's `Cargo.toml` states its licence.
 

@@ -1,5 +1,12 @@
 # Writing a loader plugin
 
+For a complete gameplay plugin, start with the [vehicle braking
+walkthrough](../../examples/vehicle-braking/README.md). Its Rust and C++ versions
+cover native function discovery, offset validation, and managed hooks, with
+build and installation instructions. This directory is the
+smaller entry-point reference. The [service examples](../../examples/services/README.md)
+show how plugins can share data and depend on each other.
+
 A plugin is a DLL that exports one function returning a small C struct. The
 loader discovers plugins in `Game/DefianceLoader/plugins`, reads each sidecar
 manifest *without loading the DLL*, resolves enablement, dependencies and
@@ -11,12 +18,6 @@ A managed plugin ships `<dll-stem>.plugin.json` beside its DLL (see
 [the manifest](#the-manifest)). A manifest-less ABI 5 plugin still loads through
 the legacy path, with no declarative enablement or dependency guarantees and its
 own `defiance-loader.ini` sections readable through `config_get`.
-
-For a complete native gameplay plugin, start with the paired [vehicle braking
-examples](../../examples/vehicle-braking/README.md), available in Rust and C++.
-The [service examples](../../examples/services/README.md) demonstrate managed
-cross-plugin state and dependencies. This directory remains the minimal ABI 5
-reference for the legacy entry point.
 
 This crate is the Rust template. The C contract is
 [`crates/api/include/defiance.h`](../../crates/api/include/defiance.h); the Rust types are
@@ -80,7 +81,7 @@ addresses differ.
 ## Settings
 
 A managed plugin declares its settings in its manifest and puts its section in
-its declared config group file. The section is the stable plugin ID:
+`DefianceLoader/config/settings.ini`. The section is the stable plugin ID:
 
 ```json
 {
@@ -99,7 +100,7 @@ its declared config group file. The section is the stable plugin ID:
 ```
 
 ```ini
-; DefianceLoader/config/diagnostics.ini
+; DefianceLoader/config/settings.ini
 [defiance.example]
 enabled = true
 ```
@@ -119,8 +120,9 @@ blocked by invalid configuration, in which case the plugin must not initialize.
 The string belongs to the loader and stays valid for the process; copy it to
 keep it. Rust plugins should prefer the typed accessors in
 `defiance-feature-sdk` (`string`/`boolean`/`integer`, which return an explicit
-error). Every setting is startup-only: edit, save, restart. The group file is
-generated with commented defaults on first run and never rewritten.
+error). Every setting is startup-only: edit, save, restart. The settings file
+is generated with commented defaults on first run and extended when plugins
+are added.
 
 ## The manifest
 
@@ -159,3 +161,9 @@ owns it.
 `ABI_VERSION` is checked before `init`. The loader only ever appends fields to
 `Api`, so a plugin built against an older, shorter `Api` still reads the fields
 it knows. Read `abi_version` and use only what you compiled against.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+None. The example writes no game code.

@@ -75,6 +75,10 @@ class PackageTests(unittest.TestCase):
         self.experience_levels.write_bytes(b"current experience levels")
         self.deployed_repair = self.root / package.DEPLOYED_REPAIR_DLL
         self.deployed_repair.write_bytes(b"current deployed repair")
+        self.supply_radius = self.root / package.SUPPLY_RADIUS_DLL
+        self.supply_radius.write_bytes(b"current supply radius")
+        self.table_merge = self.root / package.TABLE_MERGE_DLL
+        self.table_merge.write_bytes(b"current table merge")
         self.cover_markers = self.root / package.COVER_MARKERS_DLL
         self.cover_markers.write_bytes(b"current cover markers")
         self.weapon_drops = self.root / package.WEAPON_DROPS_DLL
@@ -95,7 +99,7 @@ class PackageTests(unittest.TestCase):
                        self.regroup, self.expanded, self.scroll, self.inspection,
                        self.ability_groups, self.legion_hacking, self.cover_markers,
                        self.vehicle_arrival, self.experience_levels, self.deployed_repair,
-                       self.weapon_drops]:
+                       self.supply_radius, self.table_merge, self.weapon_drops]:
             binary.with_name(binary.stem.replace("-", "_") + ".pdb").write_bytes(b"fixture symbols")
         self.out = self.root / "defiance-loader.zip"
 
@@ -114,6 +118,8 @@ class PackageTests(unittest.TestCase):
                    "--vehicle-arrival-dll", str(self.vehicle_arrival),
                    "--experience-levels-dll", str(self.experience_levels),
                    "--deployed-repair-dll", str(self.deployed_repair),
+                   "--supply-radius-dll", str(self.supply_radius),
+                   "--table-merge-dll", str(self.table_merge),
                    "--weapon-drops-dll", str(self.weapon_drops)]
         for name, path in self.moving.items():
             command += ["--" + name + "-dll", str(path)]
@@ -145,6 +151,8 @@ class PackageTests(unittest.TestCase):
             self.assertIn("DefianceLoader/plugins/" + package.VEHICLE_ARRIVAL_DLL, names)
             self.assertIn("DefianceLoader/plugins/" + package.EXPERIENCE_LEVELS_DLL, names)
             self.assertIn("DefianceLoader/plugins/" + package.DEPLOYED_REPAIR_DLL, names)
+            self.assertIn("DefianceLoader/plugins/" + package.SUPPLY_RADIUS_DLL, names)
+            self.assertIn("DefianceLoader/plugins/" + package.TABLE_MERGE_DLL, names)
             self.assertIn("DefianceLoader/plugins/" + package.COVER_MARKERS_DLL, names)
             self.assertIn("DefianceLoader/plugins/" + package.WEAPON_DROPS_DLL, names)
             self.assertNotIn("DefianceLoader/plugins/defiance_plugin_pickup.dll", names)
@@ -171,6 +179,10 @@ class PackageTests(unittest.TestCase):
                              b"current experience levels")
             self.assertEqual(archive.read("DefianceLoader/plugins/" + package.DEPLOYED_REPAIR_DLL),
                              b"current deployed repair")
+            self.assertEqual(archive.read("DefianceLoader/plugins/" + package.SUPPLY_RADIUS_DLL),
+                             b"current supply radius")
+            self.assertEqual(archive.read("DefianceLoader/plugins/" + package.TABLE_MERGE_DLL),
+                             b"current table merge")
             self.assertEqual(archive.read("DefianceLoader/plugins/" + package.WEAPON_DROPS_DLL),
                              b"current weapon drops")
             for name in (package.EXPANDED_AMMO_DLL, package.SQUAD_SCROLL_DLL):
@@ -188,11 +200,16 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(manifest["id"], "defiance.deployed-repair")
             self.assertEqual(manifest["dll"], package.DEPLOYED_REPAIR_DLL)
             self.assertEqual(next(s["default"] for s in manifest["settings"] if s["key"] == "enabled"), "false")
+            manifest = json.loads(archive.read("DefianceLoader/plugins/defiance_plugin_supply_radius.plugin.json"))
+            self.assertEqual(manifest["id"], "defiance.supply-radius")
+            self.assertEqual(manifest["dll"], package.SUPPLY_RADIUS_DLL)
+            self.assertEqual(next(s["default"] for s in manifest["settings"] if s["key"] == "enabled"), "false")
             manifest = json.loads(archive.read("DefianceLoader/plugins/defiance_plugin_cover_markers.plugin.json"))
             self.assertEqual(next(s["default"] for s in manifest["settings"] if s["key"] == "enabled"), "true")
             manifest = json.loads(archive.read("DefianceLoader/plugins/defiance_plugin_weapon_drops.plugin.json"))
             self.assertEqual(next(s["default"] for s in manifest["settings"] if s["key"] == "enabled"), "false")
             names_off = [package.LEGION_VEHICLE_HACKING_DLL, package.DEPLOYED_REPAIR_DLL,
+                         package.SUPPLY_RADIUS_DLL, package.TABLE_MERGE_DLL,
                          *(path.name for path in self.moving.values())]
             for name in names_off:
                 manifest = json.loads(archive.read("DefianceLoader/plugins/" + name.replace(".dll", ".plugin.json")))
@@ -258,6 +275,14 @@ class PackageTests(unittest.TestCase):
             self.assertIn(animation_root + "assets/moving_throw.anim", names)
             self.assertIn(animation_root + "assets/moving_throw_back.anim", names)
 
+    def test_companion_archive_is_named_after_the_release(self):
+        self.assertEqual(package.companion_archive_name(), "defiance-companion-data.zip")
+        self.assertEqual(package.companion_archive_name("v1.9.0"),
+                         "defiance-companion-data-v1.9.0.zip")
+        for bad in ("1.9.0", "v1.9.0/x", "latest"):
+            with self.subTest(version=bad), self.assertRaises(ValueError):
+                package.companion_archive_name(bad)
+
     def test_without_a_game_dir_packages_without_the_companion_mod(self):
         result = self.build()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -272,7 +297,7 @@ class PackageTests(unittest.TestCase):
             archive.extractall(game)
         # The package ships no game; the config tool needs the executable there.
         (game / "bin/trm.exe").write_bytes(b"")
-        config = game / "DefianceLoader/config/infantry.ini"
+        config = game / "DefianceLoader/config/settings.ini"
         self.assertFalse(config.exists())
         for contents, expected in [
             (None, "false"),
@@ -290,6 +315,8 @@ class PackageTests(unittest.TestCase):
                 self.assertIn(f"defiance.regroup.enabled = {expected}", report.stdout)
                 self.assertIn("defiance.vehicle-arrival.enabled = false", report.stdout)
                 self.assertIn("defiance.deployed-repair.enabled = false", report.stdout)
+                self.assertIn("defiance.supply-radius.enabled = false", report.stdout)
+                self.assertIn("defiance.table-merge.enabled = false", report.stdout)
                 self.assertIn("defiance.cover-markers.enabled = true", report.stdout)
                 self.assertIn("defiance.weapon-drops.enabled = false", report.stdout)
                 self.assertIn("defiance.legion-vehicle-hacking.enabled = false", report.stdout)
@@ -329,7 +356,8 @@ class PackageTests(unittest.TestCase):
     def test_missing_required_files_refuse_an_incomplete_package(self):
         for missing in (self.proxy, self.sidecar, self.regroup, self.expanded, self.scroll,
                         self.cover_markers, self.vehicle_arrival, self.experience_levels,
-                        self.deployed_repair, self.weapon_drops,
+                        self.deployed_repair, self.supply_radius, self.table_merge,
+                        self.weapon_drops,
                         self.helper, self.proxy.with_suffix(".pdb")):
             with self.subTest(missing=missing.name):
                 original = missing.read_bytes()

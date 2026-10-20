@@ -8,7 +8,7 @@ and returns using the native repair order and timing.
 
 Included with the loader, disabled by default. To install separately, copy
 `defiance_plugin_deployed_repair.dll` and its matching `.plugin.json` into
-`DefianceLoader/plugins/`. In `DefianceLoader/config/vehicles.ini`, set:
+`DefianceLoader/plugins/`. In `DefianceLoader/config/settings.ini`, set:
 
 ```ini
 [defiance.deployed-repair]
@@ -63,3 +63,16 @@ recharge afterwards,
 cancellation, manual crew unloading, queued orders and save/load during repair.
 Report the `deployed repair installed` line and any plugin errors from
 `DefianceLoader/logs/defiance-loader.log` with the observed behavior.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| game.dll | `GameMenu::vfunc_7` | mid-function hook | 0x24dcbe, 0x24dfc4 |
+| logic.dll | `AiRechargeState::vfunc_16` | function entry | 0xed500 |
+| logic.dll | FUN_1800ef490 | mid-function hook | 0xef5ce |
+| logic.dll | `AiSelfRepairOrder::vfunc_6` | function entry | 0xfb150 |
+| logic.dll | `AiSitOnLandState::vfunc_16` | function entry | 0xfd1a0 |
+| logic.dll | `TransportHelper::vfunc_89` | call site | 0x47d2a0 |

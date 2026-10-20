@@ -140,6 +140,9 @@ impl Process {
         })
     }
 
+    // The address belongs to the target process and is only passed to the OS
+    // API; this function never dereferences it in the loader process.
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
     pub fn read(&self, address: *const u8, len: usize) -> Result<Vec<u8>, String> {
         let mut buffer = vec![0u8; len];
         let mut read = 0usize;
@@ -252,7 +255,7 @@ impl Process {
         for step in 1..REACH {
             for candidate in [
                 base.wrapping_add(step * GRANULARITY),
-                base.checked_sub(step * GRANULARITY).unwrap_or(0),
+                base.saturating_sub(step * GRANULARITY),
             ] {
                 if candidate == 0 {
                     continue;

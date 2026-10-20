@@ -1,6 +1,6 @@
 [package]
 name = "defiance-plugin-core"
-version = "0.8.1"
+version = "0.9.0"
 license = "MPL-2.0"
 edition = "2021"
 
@@ -11,6 +11,8 @@ crate-type = ["cdylib", "rlib"]
 defiance-api = { path = "../../crates/api" }
 defiance-core = { path = "../../crates/core" }
 defiance-feature-sdk = { path = "../../crates/feature-sdk" }
+defiance-plugin = { path = "../../crates/plugin" }
+defiance-sites = { path = "../../crates/sites" }
 
 [features]
 # The normal loader build ships Core without timing or input probes.

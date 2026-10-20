@@ -130,6 +130,9 @@ pub(super) struct Engine {
     log: unsafe extern "C" fn(u32, *const c_char),
 }
 impl Engine {
+    // These arguments are the independent resolved offsets and startup options
+    // used to build the native dispatch table.
+    #[allow(clippy::too_many_arguments)]
     pub unsafe fn new(
         base: usize,
         b: &Sites,
@@ -157,9 +160,14 @@ impl Engine {
             listen: std::mem::transmute::<usize, Two>(base + b.listen),
             thumb: std::mem::transmute::<usize, One>(base + b.thumb),
             slider_vtable: base + b.slider_vtable,
-            training_layout: std::mem::transmute(base + b.training_layout),
+            training_layout: std::mem::transmute::<
+                usize,
+                unsafe extern "C" fn(usize, i32, usize) -> i32,
+            >(base + b.training_layout),
             training_vtable: base + b.training_vtable,
-            training_destroy: std::mem::transmute(base + b.training_destroy),
+            training_destroy: std::mem::transmute::<usize, unsafe extern "C" fn(usize, u32) -> usize>(
+                base + b.training_destroy,
+            ),
             squad_vtable: base + b.panel_vtable,
             vehicle_vtable: base + b.vehicle_vtable,
             context_service: b.context_service,
@@ -560,6 +568,8 @@ fn most_disjoint(mut sets: Vec<u64>) -> Option<usize> {
     sets.sort_unstable_by_key(|s| s.count_ones());
     sets.dedup();
     let mut kept: Vec<u64> = Vec::new();
+    // A kept set is a subset of `set`; this is a bitmask relation, not equality.
+    #[allow(clippy::manual_contains)]
     for set in sets {
         if !kept.iter().any(|&k| k & set == k) {
             kept.push(set);

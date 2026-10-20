@@ -20,16 +20,18 @@ standalone plugins and Core's own hooks are all covered, as each plugin
 really installs them with the default settings and SETTINGS.
 
     python tools/patch_inventory.py check    # against tools/fixtures/patch-inventory/
-    python tools/patch_inventory.py record   # rewrite those
+    python tools/patch_inventory.py record   # rewrite those and docs/hooked-sites.md
 
 Needs `mise run loader` built and the builds' DLLs in bin/; an absent build
 is skipped. The fixtures record each plugin's state and spans per build, so a
 feature that stops installing on a build, or moves, shows up as a change.
+The plugins `publish.toml` keeps private run in every check but are left out
+of the fixtures, which are published under `tools/`.
 """
 import concurrent.futures, json, os, pathlib, shutil, subprocess, sys, tempfile
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import builds, stage
+import builds, game_symbols_doc, stage
 
 ROOT = builds.ROOT
 FIXTURES = ROOT / "tools/fixtures/patch-inventory"
@@ -37,8 +39,10 @@ CORE = "defiance.core"
 # The modules copied from a build's folder when it has them: logic.dll and
 # game.dll always; the renderer and engine modules, which only Core patches,
 # only where they are kept for the build. Without them Core's hooks there are
-# neither run nor compared with the fixture.
-MODULES = ("logic.dll", "game.dll", "world2.dll", "galileo.dll")
+# neither run nor compared with the fixture. platform.dll is only read (faction
+# silhouettes resolves `Platform::getEnabledDlc` from it); where it is not
+# kept, that plugin refuses and is recorded as Failed.
+MODULES = ("logic.dll", "game.dll", "world2.dll", "galileo.dll", "platform.dll")
 
 
 def module_files(build):
@@ -58,9 +62,11 @@ SETTINGS = {
     "defiance.moving-actions-sync": {"enabled": "true"},
     "defiance.moving-grenades": {"enabled": "true"},
     "defiance.regroup": {"enabled": "true"},
+    "defiance.supply-radius": {"enabled": "true"},
     "defiance.vehicle-special-fire": {"enabled": "true"},
     "defiance.vehicle-arrival": {"enabled": "true", "braking_window_percent": "50"},
     "defiance.deployed-repair": {"enabled": "true"},
+    "defiance.table-merge": {"enabled": "true"},
     "defiance.weapon-drops": {"enabled": "true"},
 }
 
@@ -195,6 +201,13 @@ def compare(ids, solos, forward, reverse, ordered=ORDERED):
     return record, problems
 
 
+def published(record, private):
+    """`record` without the plugins whose directory names are in `private`."""
+    tails = {name.replace("_", "-") for name in private}
+    return {**record, "plugins": {id: entry for id, entry in record["plugins"].items()
+                                  if id.rsplit(".", 1)[-1].replace("_", "-") not in tails}}
+
+
 def render(record):
     lines = []
     for id, entry in record["plugins"].items():
@@ -226,12 +239,14 @@ def main(argv):
     if argv[1:] not in (["record"], ["check"]):
         raise SystemExit(__doc__)
     found = plugins()
+    private = game_symbols_doc.private_names()
     failed = []
     for build in builds.supported():
         if not build.present:
             print(f"{build.name}: absent, skipped")
             continue
         record, problems = inventory(build, found)
+        record = published(record, private)
         path = FIXTURES / f"{build.name}.json"
         if argv[1] == "record":
             FIXTURES.mkdir(parents=True, exist_ok=True)
@@ -252,8 +267,11 @@ def main(argv):
             failed.append(build.name)
             print(f"{build.name}:\n  " + "\n  ".join(problems))
         else:
-            print(f"{build.name}: {active} of {len(found)} plugins install alone, {spans} spans, "
+            print(f"{build.name}: {active} of {len(record['plugins'])} recorded plugins install alone, {spans} spans, "
                   "no overlaps, the same in either order")
+    if argv[1] == "record":
+        # docs/hooked-sites.md is generated from these fixtures.
+        subprocess.run([sys.executable, str(ROOT / "tools/hooked_sites_doc.py")], check=True)
     if failed:
         raise SystemExit(f"patch inventory problems on {', '.join(failed)}")
 

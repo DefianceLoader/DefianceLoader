@@ -38,7 +38,7 @@ def main():
                     if case == "plugin-version":
                         manifest["depends"][0] = {"id": "example.counter", "min": "9.0.0"}
                 (plugins / (dll + ".plugin.json")).write_text(json.dumps(manifest))
-            cfg = root / "DefianceLoader/config/examples.ini"
+            cfg = root / "DefianceLoader/config/settings.ini"
             cfg.parent.mkdir()
             cfg.write_text(config)
             result = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
@@ -64,7 +64,7 @@ def log_filter_cases():
         with tempfile.TemporaryDirectory(prefix="defiance-log-filter-") as tmp:
             root = pathlib.Path(tmp)
             exe = host_with(root, {"defiance_example_counter": {}, "defiance_example_counter_user": {}})
-            cfg = root / "DefianceLoader/config/core.ini"
+            cfg = root / "DefianceLoader/config/settings.ini"
             cfg.parent.mkdir()
             cfg.write_text(f"[logging]\nlevel = info\ninclude_plugins = {include}\nexclude_plugins = {exclude}\n")
             result = subprocess.run([str(exe)], check=True, capture_output=True, text=True)
@@ -162,7 +162,7 @@ def chain_case():
 
 def add_case():
     """A plugin dropped into the plugins directory after startup loads, with
-    its settings (undeclared at startup) read and written to its group file."""
+    its settings (undeclared at startup) read and written to settings.ini."""
     with tempfile.TemporaryDirectory(prefix="defiance-services-") as tmp:
         root = pathlib.Path(tmp)
         exe = host_with(root, {"defiance_example_counter": {}})
@@ -184,7 +184,7 @@ def add_case():
         assert "settings changed; restart the game" in changed_schema, lines
         schema = lines.index(changed_schema)
         assert lines[schema + 1] == "loaded: example.counter, example.counter-user", lines
-        config = (root / "DefianceLoader/config/examples.ini").read_text()
+        config = (root / "DefianceLoader/config/settings.ini").read_text()
         assert "[example.counter-user]" in config and "service_version" in config, config
         print("PASS add: late plugin settings reload against its loaded schema", flush=True)
 
@@ -271,7 +271,7 @@ def live_enable_reload_case():
             "defiance_example_counter": {},
             "defiance_example_counter_user": {},
         })
-        config = root / "DefianceLoader/config/examples.ini"
+        config = root / "DefianceLoader/config/settings.ini"
         config.parent.mkdir(parents=True)
         config.write_text(
             "[example.counter]\nenabled = false\n"
@@ -320,7 +320,7 @@ def mixed_reload_config_case():
             "defiance_example_counter": {},
             "defiance_example_counter_user": {},
         })
-        config = root / "DefianceLoader/config/examples.ini"
+        config = root / "DefianceLoader/config/settings.ini"
         config.parent.mkdir(parents=True)
         config.write_text("[example.counter-user]\nservice_version = 1\n")
         result = subprocess.run([str(exe), "mixed-reload-config"], capture_output=True, text=True)
@@ -394,7 +394,7 @@ def startup_retry_case():
                     "defiance_example_counter_user": {},
                 },
             )
-            cfg = root / "DefianceLoader/config/examples.ini"
+            cfg = root / "DefianceLoader/config/settings.ini"
             cfg.parent.mkdir()
             cfg.write_text("")
             result = subprocess.run(

@@ -19,9 +19,22 @@ press Escape to close the row without picking; changing the selection closes
 it too.
 
 Settings, under `[defiance.ability-groups]` in
-`DefianceLoader/config/infantry.ini`:
+`DefianceLoader/config/settings.ini`:
 
 - `enabled` (on).
 
 Experimental; checked in game with engineers and C4 rangers. Single-player: like the other plugins
 that ship with the loader, it blocks online multiplayer while active.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| game.dll | ability_bar_destructor | function entry | 0x1ae10 |
+| game.dll | ability_bar_reset | function entry | 0x1cf30 |
+| game.dll | ability_bar_update | function entry | 0x1d000 |
+| game.dll | ability group key handler (`Func_impl` lambda `vfunc_2`) | function entry | 0x1fe80 |
+| game.dll | order_button_key_handler | function entry | 0x24abc0 |
+| game.dll | gui_button_click_handler | function entry | 0x2bf740 |

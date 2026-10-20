@@ -21,49 +21,49 @@
     {
       "rva": 2048512,
       "displaced": "4889742410574883ec40",
-      "entry": 299,
+      "entry": 323,
       "hook_feature": 2
     },
     {
       "rva": 3352028,
       "displaced": "ff5060488b5c2430",
-      "entry": 382,
+      "entry": 485,
       "hook_feature": 2
     },
     {
       "rva": 3351979,
       "displaced": "488b5c2430",
-      "entry": 468,
+      "entry": 571,
       "hook_feature": 2
     },
     {
       "rva": 3444644,
       "displaced": "498b064c8bc7488d542420498bceff9080000000",
-      "entry": 660,
+      "entry": 763,
       "hook_feature": 2
     },
     {
       "rva": 3485158,
       "displaced": "488b86a0000000",
-      "entry": 555,
+      "entry": 658,
       "hook_feature": 2
     },
     {
       "rva": 258155,
       "displaced": "4c8bc6488bd5488bcfe857010000",
-      "entry": 808,
+      "entry": 911,
       "hook_feature": 6
     },
     {
       "rva": 3306706,
       "displaced": "488b01ff9068030000",
-      "entry": 1244,
+      "entry": 1347,
       "hook_feature": 6
     },
     {
       "rva": 2357121,
       "displaced": "498b4500498bcd",
-      "entry": 1356,
+      "entry": 1485,
       "hook_feature": 6
     },
     {
@@ -123,115 +123,121 @@
     {
       "rva": 2895373,
       "displaced": "488b0148ffa088000000",
-      "entry": 1779,
+      "entry": 1908,
       "hook_feature": 6
     },
     {
       "rva": 2895403,
       "displaced": "488b0148ff6078",
-      "entry": 1771,
+      "entry": 1900,
       "hook_feature": 6
     },
     {
       "rva": 2895417,
       "displaced": "488b0148ffa0d8000000",
-      "entry": 1513,
+      "entry": 1642,
       "hook_feature": 6
     },
     {
       "rva": 2999485,
       "displaced": "41807a18007469",
-      "entry": 1705,
+      "entry": 1834,
       "hook_feature": 6
     }
   ],
   "fixups": [
     {
-      "offset": 288,
+      "offset": 312,
       "target_rva": 2048890,
       "what": "resume fn_1f4370 + 0xa",
       "fixup_feature": 2
     },
     {
-      "offset": 342,
+      "offset": 349,
       "target_rva": 2048720,
       "what": "fn_1f42d0, the row resolver",
       "fixup_feature": 2
     },
     {
-      "offset": 371,
+      "offset": 474,
       "target_rva": 2048533,
       "what": "resume fn_1f4200 + 0x15",
       "fixup_feature": 2
     },
     {
-      "offset": 457,
+      "offset": 461,
+      "target_rva": 2048607,
+      "what": "resume fn_1f4200 + 0x5f, the camera",
+      "fixup_feature": 2
+    },
+    {
+      "offset": 560,
       "target_rva": 3352036,
       "what": "resume SmartCursorCmdSelect select + 8",
       "fixup_feature": 2
     },
     {
-      "offset": 544,
+      "offset": 647,
       "target_rva": 3351984,
       "what": "resume SmartCursorCmdSelect toggle + 0xb",
       "fixup_feature": 2
     },
     {
-      "offset": 797,
+      "offset": 900,
       "target_rva": 3444664,
       "what": "resume world same-type selection",
       "fixup_feature": 2
     },
     {
-      "offset": 619,
+      "offset": 722,
       "target_rva": 3485302,
       "what": "ignore Ctrl squad-icon hits",
       "fixup_feature": 2
     },
     {
-      "offset": 632,
+      "offset": 735,
       "target_rva": 3485247,
       "what": "the cursor's select-command builder",
       "fixup_feature": 2
     },
     {
-      "offset": 1233,
+      "offset": 1336,
       "target_rva": 258169,
       "what": "resume ammunition menu fill",
       "fixup_feature": 6
     },
     {
-      "offset": 944,
+      "offset": 1047,
       "target_rva": 258512,
       "what": "AmmunitionMenu::fillSlot",
       "fixup_feature": 6
     },
     {
-      "offset": 1213,
+      "offset": 1316,
       "target_rva": 260096,
       "what": "AmmunitionMenu::hideSlot",
       "fixup_feature": 6
     },
     {
-      "offset": 1192,
+      "offset": 1295,
       "target_rva": 2930480,
       "what": "text label setter",
       "fixup_feature": 6
     },
     {
-      "offset": 1021,
+      "offset": 1124,
       "target_rva": 2896768,
       "what": "progress bar refresh",
       "fixup_feature": 6
     },
     {
-      "offset": 1345,
+      "offset": 1474,
       "target_rva": 3306715,
       "what": "resume the attack recipient test",
       "fixup_feature": 6
     },
     {
-      "offset": 1502,
+      "offset": 1631,
       "target_rva": 2357215,
       "what": "resume the order buttons after the attack test",
       "fixup_feature": 6
@@ -309,19 +315,19 @@
       "fixup_feature": 2
     },
     {
-      "offset": 1518,
+      "offset": 1647,
       "target_rva": 260800,
       "what": "AmmunitionMenu mouse move, for the wheel step",
       "fixup_feature": 6
     },
     {
-      "offset": 1790,
+      "offset": 1919,
       "target_rva": 260800,
       "what": "AmmunitionMenu mouse move, for the click steps",
       "fixup_feature": 6
     },
     {
-      "offset": 2135,
+      "offset": 2264,
       "target_rva": 264832,
       "what": "the AmmunitionMenu's entity",
       "fixup_feature": 6
@@ -329,17 +335,17 @@
   ],
   "exports": [
     {
-      "export_offset": 396,
+      "export_offset": 499,
       "dll": "user32.dll",
       "name": "GetAsyncKeyState"
     },
     {
-      "export_offset": 484,
+      "export_offset": 587,
       "dll": "user32.dll",
       "name": "GetAsyncKeyState"
     },
     {
-      "export_offset": 650,
+      "export_offset": 753,
       "dll": "user32.dll",
       "name": "GetAsyncKeyState"
     },
@@ -349,7 +355,7 @@
       "name": "GetAsyncKeyState"
     },
     {
-      "export_offset": 1974,
+      "export_offset": 2103,
       "dll": "user32.dll",
       "name": "GetAsyncKeyState"
     }
@@ -366,7 +372,7 @@
       "site_name": "double_click",
       "site_start": 2048512,
       "site_group": 2048512,
-      "site_pattern": "4889742410574883ec40488bf9e8????????488bf04885c00f84????????488b8f48010000",
+      "site_pattern": "4889742410574883ec40488bf9e8????????488bf04885c00f84????????488b8f4801000048895c2450488b114c8b8200070000488b974001000041ffd0488bd84885c07419488b10488bc8ff92980000004c8b03488bd6488bcb41ff5060",
       "site_offset": 0
     },
     {

@@ -1,12 +1,31 @@
-//! Where the hooked and called code lives, found by signature and RTTI instead
-//! of looked up by build hash.
+//! Where the hooked and called code lives, resolved by name through Core's
+//! game-symbol catalog, by signature and by RTTI instead of looked up by build
+//! hash.
 //!
-//! Functions are found by byte signature (`tools/sigs.py`'s encoding: rel32
+//! Functions outside the catalog are found by byte signature (`tools/sigs.py`'s encoding: rel32
 //! targets and RIP displacements wildcarded, struct offsets kept) and checked
 //! against the entry bytes the hooks relocate; vtables are found by their RTTI
 //! class. Each must resolve to exactly one place, so a build where any site
 //! moved or changed shape resolves to an error and the plugin hooks nothing.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
+use std::ffi::CStr;
+
+/// The catalog names of the logic.dll functions Core's game-symbol catalog
+/// resolves for the plugin.
+pub(crate) const SHOT: &CStr = c"gun shot";
+pub(crate) const GUNNER_TICK: &CStr = c"gunner update";
+pub(crate) const REBIND: &CStr = c"model record rebind";
+pub(crate) const HANDOFF: &CStr = c"weapon change step";
+
+/// The rvas Core resolved for [`SHOT`], [`GUNNER_TICK`], [`REBIND`] and
+/// [`HANDOFF`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Catalog {
+    pub shot: usize,
+    pub gunner_tick: usize,
+    pub rebind: usize,
+    pub handoff: usize,
+}
 
 /// The logic.dll sites, as rvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,20 +49,9 @@ pub(crate) struct World {
     pub detach: usize,
 }
 
-const SHOT: Signature = sig(
-    "gun shot",
-    &[("488bc4488958104889702055574156488d68a14881ec90000000", 0)],
-);
 const PRIMARY_SHOT: Signature = sig(
     "primary gun shot",
     &[("48895c241855565741564157488bec4881ec800000000f29742470", 0)],
-);
-const GUNNER_TICK: Signature = sig(
-    "gunner update",
-    &[(
-        "48895c2410488974241848897c2420554154415541564157488bec4883ec600f29742450",
-        0,
-    )],
 );
 const CLIENT_TICK: Signature = sig(
     "client gunner update",
@@ -51,14 +59,6 @@ const CLIENT_TICK: Signature = sig(
         "48895c241048896c2418488974242057415641574883ec600f29742450",
         0,
     )],
-);
-const REBIND: Signature = sig(
-    "model record rebind",
-    &[("48895c2410488974241855574156488bec4883ec60488bf1", 0)],
-);
-const HANDOFF: Signature = sig(
-    "model and animation handoff",
-    &[("40574883ec5048638194000000488bf90f297c24200f28f9", 0)],
 );
 const ATTACH: Signature = sig(
     "render node attach",
@@ -107,15 +107,16 @@ const DETACH_BYTES: &[u8] = &[
     0x70, 0x03, 0x00, 0x00, 0x48, 0x85, 0xd2, 0x0f, 0x84, 0xe0, 0x00, 0x00, 0x00, 0x83, 0x7a, 0x08,
 ];
 
-/// The logic.dll sites, or why this build is not supported.
-pub(crate) fn logic(image: &Image) -> Result<Logic, String> {
+/// The logic.dll sites, or why this build is not supported. `catalog` holds
+/// the sites Core resolved; the rest are found here.
+pub(crate) fn logic(image: &Image, catalog: Catalog) -> Result<Logic, String> {
     let sites = Logic {
-        shot: image.find(&SHOT)?,
+        shot: catalog.shot,
         primary_shot: image.find(&PRIMARY_SHOT)?,
-        gunner_tick: image.find(&GUNNER_TICK)?,
+        gunner_tick: catalog.gunner_tick,
         client_tick: image.find(&CLIENT_TICK)?,
-        rebind: image.find(&REBIND)?,
-        handoff: image.find(&HANDOFF)?,
+        rebind: catalog.rebind,
+        handoff: catalog.handoff,
         animation_vt: image.primary_vtable(ANIMATION)?.methods_at,
         gunner_vt: image.primary_vtable(GUNNER)?.methods_at,
         gunner_client_vt: image.primary_vtable(GUNNER_CLIENT)?.methods_at,
@@ -147,6 +148,16 @@ pub(crate) fn world(image: &Image) -> Result<World, String> {
 mod tests {
     use super::*;
     use defiance_core::sites::{reference, reference_world2, BUILDS_2026};
+
+    /// The catalog's share of an expected [`Logic`].
+    fn catalog(sites: &Logic) -> Catalog {
+        Catalog {
+            shot: sites.shot,
+            gunner_tick: sites.gunner_tick,
+            rebind: sites.rebind,
+            handoff: sites.handoff,
+        }
+    }
 
     /// The rvas the per-build hash table held before the plugin resolved its
     /// sites, in [`BUILDS_2026`] order.
@@ -210,8 +221,9 @@ mod tests {
 
     /// The world2.dll rvas per build that has a world2.dll in `bin/`: the
     /// 2026-09-25 file the plugin's old table held (Steam ships the same one),
-    /// then GOG 2026-10-07.
-    const WORLDS: [(&str, World); 2] = [
+    /// then GOG and Steam 2026-10-07, which ship different files with the
+    /// same sites.
+    const WORLDS: [(&str, World); 3] = [
         (
             "gog/2026-09-25",
             World {
@@ -226,6 +238,13 @@ mod tests {
                 detach: 0x159640,
             },
         ),
+        (
+            "steam/2026-10-07",
+            World {
+                attach: 0x1591e0,
+                detach: 0x159640,
+            },
+        ),
     ];
 
     #[test]
@@ -235,7 +254,11 @@ mod tests {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");
                 continue;
             };
-            assert_eq!(logic(&Image::mapped(&mapped)), Ok(expected), "{build}");
+            assert_eq!(
+                logic(&Image::mapped(&mapped), catalog(&expected)),
+                Ok(expected),
+                "{build}"
+            );
         }
     }
 
@@ -250,13 +273,33 @@ mod tests {
         }
     }
 
-    /// The December 2025 logic.dll sites match too. No world2.dll for those
-    /// builds is in `bin/`, so whether the plugin installs there is unverified.
+    /// The December 2025 logic.dll sites match too, given the rvas Core's
+    /// catalog resolves there. No world2.dll for those builds is in `bin/`, so
+    /// whether the plugin installs there is unverified.
     #[test]
     fn logic_sites_also_resolve_on_the_2025_builds() {
-        for build in ["gog/2025-12-23", "steam/2025-12-23"] {
+        for (build, found) in [
+            (
+                "gog/2025-12-23",
+                Catalog {
+                    shot: 0x28c820,
+                    gunner_tick: 0x2c93c0,
+                    rebind: 0x420610,
+                    handoff: 0x2c9e50,
+                },
+            ),
+            (
+                "steam/2025-12-23",
+                Catalog {
+                    shot: 0x28c8b0,
+                    gunner_tick: 0x2c9450,
+                    rebind: 0x4206a0,
+                    handoff: 0x2c9ee0,
+                },
+            ),
+        ] {
             if let Some(mapped) = reference(build, "logic.dll") {
-                assert!(logic(&Image::mapped(&mapped)).is_ok(), "{build}");
+                assert!(logic(&Image::mapped(&mapped), found).is_ok(), "{build}");
             }
         }
     }
@@ -272,6 +315,6 @@ mod tests {
             image: &changed,
             base: mapped.base,
         };
-        assert!(logic(&image).is_err());
+        assert!(logic(&image, catalog(&TABLE[0])).is_err());
     }
 }

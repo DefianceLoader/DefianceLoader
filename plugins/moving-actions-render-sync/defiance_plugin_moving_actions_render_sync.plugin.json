@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.moving-actions-render-sync",
   "dll": "defiance_plugin_moving_actions_render_sync.dll",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "abi": 5,
   "group": "infantry",
   "settings": [{
@@ -11,6 +11,9 @@
     "default": "false",
     "description": "Checks actual weapon-node bindings at infantry firing events across the supported 2026 Steam and GOG builds; repairs stale bindings with the stock model handoff."
   }],
-  "depends": [{ "id": "defiance.moving-actions" }],
+  "depends": [
+    { "id": "defiance.core", "min": "0.9.0" },
+    { "id": "defiance.moving-actions" }
+  ],
   "conflicts": []
 }

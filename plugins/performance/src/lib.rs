@@ -7,12 +7,12 @@
 //! lives in `[defiance.performance]` and is read once, at startup: the hooks
 //! are not undone while the game runs, so a change takes effect on restart.
 //!
-//! The plugin depends on Core for its build checks and for its place in the
-//! load order; its writes are plain byte plans ([`plan`]) that it applies
-//! under its own ownership.
+//! The plugin depends on Core for its build checks and load order. It builds
+//! byte plans from resolved code sites, then applies them under its ownership.
 
 use core::ffi::{c_char, c_void, CStr};
 use defiance_api::{Api, PatchContractV1, Plugin, ABI_VERSION};
+use defiance_plugin::startup::Features;
 
 mod affinity;
 mod grass;
@@ -75,8 +75,8 @@ pub(crate) fn matching_first(base: *mut c_void, size: usize, patterns: &[&str]) 
         unsafe { core::slice::from_raw_parts(base as *const u8, size) }
     };
     let (mut hits, misses): (Vec<usize>, Vec<usize>) = (0..patterns.len()).partition(|&i| {
-        defiance_core::pattern::parse(patterns[i])
-            .is_ok_and(|pattern| defiance_core::scan::scan(image, &pattern).len() == 1)
+        defiance_sites::pattern::parse(patterns[i])
+            .is_ok_and(|pattern| defiance_sites::scan::scan(image, &pattern).len() == 1)
     });
     hits.extend(misses);
     hits
@@ -89,22 +89,56 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
     if api.abi_version != ABI_VERSION || api.reserved != 0 {
         return 1;
     }
-    affinity::install(api, &setting(api, "main_thread_cpus"));
-    grass::install(api, &setting(api, "grass_sort"));
-    inverse::install(api, &setting(api, "matrix_inverse"));
-    view_sort::install(api, &setting(api, "view_sort"));
-    mesh_sort::install(api, &setting(api, "mesh_sort"));
-    shadow::install(
-        api,
-        &setting(api, "shadow_cascades"),
-        &setting(api, "shadow_margin"),
+    // Each installer logs its own detail; the table adds one summary line
+    // named by the settings.
+    let mut features = Features::new("performance");
+    features.record(
+        "main_thread_cpus",
+        affinity::install(api, &setting(api, "main_thread_cpus")),
     );
-    shadow_fit::install(api, &setting(api, "shadow_fit"));
-    shadow_snap::install(api, &setting(api, "shadow_stable"));
-    shadow_cull::install(api, &setting(api, "shadow_small_casters"));
-    tree_sway::install(api, &setting(api, "tree_sway"));
+    features.record(
+        "grass_sort",
+        grass::install(api, &setting(api, "grass_sort")),
+    );
+    features.record(
+        "matrix_inverse",
+        inverse::install(api, &setting(api, "matrix_inverse")),
+    );
+    features.record(
+        "view_sort",
+        view_sort::install(api, &setting(api, "view_sort")),
+    );
+    features.record(
+        "mesh_sort",
+        mesh_sort::install(api, &setting(api, "mesh_sort")),
+    );
+    features.record(
+        "shadow_cascades",
+        shadow::install(
+            api,
+            &setting(api, "shadow_cascades"),
+            &setting(api, "shadow_margin"),
+        ),
+    );
+    features.record(
+        "shadow_fit",
+        shadow_fit::install(api, &setting(api, "shadow_fit")),
+    );
+    features.record(
+        "shadow_stable",
+        shadow_snap::install(api, &setting(api, "shadow_stable")),
+    );
+    features.record(
+        "shadow_small_casters",
+        shadow_cull::install(api, &setting(api, "shadow_small_casters")),
+    );
+    features.record(
+        "tree_sway",
+        tree_sway::install(api, &setting(api, "tree_sway")),
+    );
     #[cfg(feature = "render-profile")]
     render_profile::install(api);
+    unsafe { features.log(api) };
     0
 }
 
@@ -113,7 +147,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
 /// writes nothing. An installer whose plan does not resolve logs a warning and
 /// writes nothing, so it contributes nothing; a resolved plan whose contract
 /// cannot be read fails the whole contract.
-fn collect_contract(api: &Api) -> Result<Vec<defiance_feature_sdk::contract::Patch>, String> {
+fn collect_contract(api: &Api) -> Result<Vec<defiance_plugin::contract::Patch>, String> {
     #[allow(unused_mut)]
     let mut plans = vec![
         affinity::plan(api, &setting(api, "main_thread_cpus")),
@@ -141,6 +175,8 @@ fn collect_contract(api: &Api) -> Result<Vec<defiance_feature_sdk::contract::Pat
 }
 
 #[no_mangle]
+/// # Safety
+/// When non-null, `api` must point to a valid API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     let Some(host) = (unsafe { api.as_ref() }) else {
         return core::ptr::null();
@@ -149,7 +185,7 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
         return core::ptr::null();
     }
     match collect_contract(host) {
-        Ok(patches) => unsafe { defiance_feature_sdk::contract::build(api, patches) },
+        Ok(patches) => unsafe { defiance_plugin::contract::build(api, patches) },
         Err(_) => core::ptr::null(),
     }
 }
@@ -165,4 +201,4 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();

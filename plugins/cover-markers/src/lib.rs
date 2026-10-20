@@ -21,8 +21,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-defiance_feature_sdk::service_handshake!();
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::service_handshake!();
+defiance_plugin::crash_handshake!();
 
 // Each entry hook steals these whole instructions; the site's signature
 // begins with them in every supported build.
@@ -227,7 +227,7 @@ struct Markers {
     assigned_tracks: Vec<Option<usize>>,
     settled_at: Vec<Option<Instant>>,
     cleared_by: Vec<Option<usize>>,
-    retained: Vec<Box<Markers>>,
+    retained: Vec<Markers>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -842,7 +842,7 @@ impl Markers {
         if !previous.moved.is_empty() && !selected.is_empty() {
             previous.retain_unordered(&selected);
             if !previous.moved.is_empty() {
-                self.retained.push(Box::new(previous));
+                self.retained.push(previous);
             }
         }
         self.ordered_preview_points = self.preview_points.clone();
@@ -904,7 +904,7 @@ impl Markers {
     fn visible_orders(&self) -> Vec<OrderDisplay> {
         let mut displays = Vec::new();
         let mut remaining = MAX_MARKERS;
-        for order in std::iter::once(self).chain(self.retained.iter().map(Box::as_ref)) {
+        for order in std::iter::once(self).chain(self.retained.iter()) {
             if order.order_id == 0 || order.order_scene == 0 || remaining == 0 {
                 continue;
             }
@@ -1024,8 +1024,8 @@ impl Markers {
         }
         // Cover can move the final position away from the issued formation
         // point. A known owner who has moved and then held still has settled.
-        for marker in 0..self.moved.len() {
-            if self.cleared_by[marker].is_some() || matched[marker] {
+        for (marker, was_matched) in matched.iter_mut().enumerate().take(self.moved.len()) {
+            if self.cleared_by[marker].is_some() || *was_matched {
                 continue;
             }
             let Some(owner) = self.owners.get(marker).copied().flatten() else {
@@ -1058,11 +1058,11 @@ impl Markers {
             } else {
                 self.settled_at[marker] = Some(now);
             }
-            matched[marker] = true;
+            *was_matched = true;
             used_soldiers[soldier] = true;
         }
-        for marker in 0..self.moved.len() {
-            if self.cleared_by[marker].is_none() && !matched[marker] {
+        for (marker, &was_matched) in matched.iter().enumerate().take(self.moved.len()) {
+            if self.cleared_by[marker].is_none() && !was_matched {
                 self.assigned_tracks[marker] = None;
                 self.settled_at[marker] = None;
             }
@@ -1175,7 +1175,7 @@ unsafe fn selected_members(squad: *mut c_void, game: &GameAccessV1) -> Option<Ve
     if count == 0 || count > MAX_MEMBERS {
         return None;
     }
-    unsafe { defiance_feature_sdk::services::recipients(game, squad) }
+    unsafe { defiance_plugin::services::recipients(game, squad) }
         .map(|recipients| recipients.members)
 }
 
@@ -2300,7 +2300,7 @@ unsafe fn hook(
 /// Subscribe [`mission_frame`] to the loader's mission frames. Without
 /// them the markers still draw but are not refreshed or retired.
 fn subscribe_frames() {
-    let Some(events) = (unsafe { defiance_feature_sdk::services::mission_events() }) else {
+    let Some(events) = (unsafe { defiance_plugin::services::mission_events() }) else {
         log(
             LOG_WARN,
             "cover markers: the loader has no mission-events service; markers are not refreshed",
@@ -2323,7 +2323,7 @@ fn subscribe_frames() {
 
 unsafe fn install(api: &Api) -> Result<(), InstallError> {
     let resolved = unsafe { resolve(api) }?;
-    let Some(game_access) = (unsafe { defiance_feature_sdk::services::game_access() }) else {
+    let Some(game_access) = (unsafe { defiance_plugin::services::game_access() }) else {
         return Err(InstallError::Failed(
             "Core game-access service is unavailable".into(),
         ));
@@ -2410,7 +2410,7 @@ unsafe fn install(api: &Api) -> Result<(), InstallError> {
     }
     subscribe_frames();
     if let Err(code) =
-        unsafe { defiance_feature_sdk::services::register(c"move-preview", 1, &MOVE_PREVIEW) }
+        unsafe { defiance_plugin::services::register(c"move-preview", 1, &MOVE_PREVIEW) }
     {
         log(
             LOG_WARN,
@@ -2448,6 +2448,8 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     let Some(api_ref) = (unsafe { api.as_ref() }) else {
         return core::ptr::null();
@@ -2456,14 +2458,14 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
         Ok(resolved) => resolved,
         // An unsupported build installs nothing, so it claims nothing.
         Err(InstallError::UnsupportedBuild(_)) => {
-            return unsafe { defiance_feature_sdk::contract::build(api, Vec::new()) };
+            return unsafe { defiance_plugin::contract::build(api, Vec::new()) };
         }
         Err(InstallError::Failed(_)) => return core::ptr::null(),
     };
     let patches = resolved
         .hooks()
         .iter()
-        .map(|site| defiance_feature_sdk::contract::Patch {
+        .map(|site| defiance_plugin::contract::Patch {
             module: site.module,
             rva: site.rva,
             kind: site.kind,
@@ -2471,7 +2473,7 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
             after: None,
         })
         .collect();
-    unsafe { defiance_feature_sdk::contract::build(api, patches) }
+    unsafe { defiance_plugin::contract::build(api, patches) }
 }
 
 #[no_mangle]
@@ -2959,7 +2961,7 @@ mod tests {
             ordered_preview_points: points[..2].to_vec(),
             moved: points[..2].to_vec(),
             moved_tracks: tracks[..2].to_vec(),
-            retained: vec![Box::new(other_order)],
+            retained: vec![other_order],
             ..Markers::default()
         };
         assert_eq!(markers.retire_tracks(&[tracks[0]]), 1);

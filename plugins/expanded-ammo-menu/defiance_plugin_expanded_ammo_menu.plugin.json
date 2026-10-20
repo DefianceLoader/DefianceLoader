@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.expanded-ammo-menu",
   "dll": "defiance_plugin_expanded_ammo_menu.dll",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "abi": 5,
   "patch_contract": true,
   "group": "weapons",
@@ -26,6 +26,20 @@
       "type": "bool",
       "default": "true",
       "description": "Show ammunition from all selected infantry squads together, with ammo-level bars, average active reload progress, and enabled/total counts for mixed weapon states. Clicking a mixed or disabled type enables it for all selected users; clicking a fully enabled type disables it. Slot steps also traverse selected squads in selection order, using each squad's local slot. Enabled by default. Experimental. False keeps the focused-squad view while retaining the larger menu. Individual-soldier overrides still cover only each squad's first eight ammo slots; select whole squads for later local slots. Requires expanded ammo menu enabled. Restart required."
+    },
+    {
+      "key": "soldier_reload_bars",
+      "type": "bool",
+      "default": "false",
+      "description": "Split each ammo entry's reload bar into one thin bar per soldier using that ammunition, stacked top to bottom, each filling left to right as that soldier reloads. Disabled by default: the bar shows the average. In both views, soldiers with the ammunition disabled show red, so a half-red average bar means half the users will not reload it. Entries with more soldiers than max_soldier_bars, or than the bar has room for, keep the average. Requires expanded ammo menu enabled. Restart required."
+    },
+    {
+      "key": "max_soldier_bars",
+      "type": "int",
+      "default": "16",
+      "min": 1,
+      "max": 64,
+      "description": "Most soldiers an ammo entry shows separate reload bars for; entries with more show the average bar. 1-64; bars never get thinner than one menu unit, so high values are capped by the bar's height. Requires soldier_reload_bars enabled. Restart required."
     }
   ],
   "depends": [
@@ -35,7 +49,7 @@
     },
     {
       "id": "defiance.core",
-      "min": "0.6.0"
+      "min": "0.9.0"
     },
     {
       "id": "defiance.selection",

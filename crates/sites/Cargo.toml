@@ -1,0 +1,14 @@
+[package]
+name = "defiance-sites"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Find native code sites in a Windows x64 module by byte signature and MSVC RTTI, the same way in a running process and in a DLL on disk."
+repository = "https://github.com/DefianceLoader/DefianceLoader"
+readme = "README.md"
+keywords = ["signature", "pattern-scan", "rtti", "pe", "modding"]
+categories = ["development-tools", "parser-implementations"]
+include = ["src/**/*.rs", "Cargo.toml", "README.md"]
+
+[lib]
+crate-type = ["lib"]

@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.experience-levels",
   "dll": "defiance_plugin_experience_levels.dll",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "abi": 5,
   "group": "gameplay",
   "hot_reload": false,
@@ -24,7 +24,7 @@
   "depends": [
     {
       "id": "defiance.core",
-      "min": "0.8.0"
+      "min": "0.9.0"
     }
   ],
   "conflicts": []

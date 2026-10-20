@@ -11,8 +11,16 @@
 //! hooked entry must start with the bytes its hook relocates, so a build where
 //! any of them moved or changed shape resolves to an error and the plugin
 //! writes nothing.
-use defiance_api::{PATCH_KIND_CALL, PATCH_KIND_ENTRY};
-use defiance_core::sites::{sig, Image, Signature};
+//!
+//! Functions that Core's game-symbol catalog names come from the catalog
+//! instead, so a signature fix there reaches this plugin without a rebuild.
+use core::ffi::CStr;
+
+use defiance_api::{PATCH_KIND_CALL, PATCH_KIND_ENTRY, SYMBOL_USE_ADDRESS, SYMBOL_USE_CALL};
+use defiance_sites::{sig, Image, Signature};
+
+/// Resolves a logic.dll catalog name for a `SYMBOL_USE_*` use, as an rva.
+pub(crate) type Catalog<'a> = &'a dyn Fn(&CStr, u32) -> Result<usize, String>;
 
 /// The logic.dll sites, as rvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,14 +114,6 @@ const RESERVE_DESTROY: Signature = sig(
         0x0,
     )],
 );
-const STRING_COPY: Signature = sig(
-    "string copy",
-    &[("48895c240848896c24104889742418574883ec2033c0488bfa", 0x0)],
-);
-const STRING_DESTROY: Signature = sig(
-    "string destroy",
-    &[("40534883ec20488b5118488bd94883fa10722c488b0948ffc24881fa0010000072184c8b41f84883c227492bc8488d41f84883f81f7721498bc8e8????????48c743100000000048c743180f000000c603004883c4205bc3ff15????????cccc33c0", 0x0)],
-);
 const DETACH: Signature = sig(
     "detach",
     &[(
@@ -154,14 +154,6 @@ const AMMO_SET_RECORD: Signature = sig(
     "ammo set record",
     &[("48895c24104889742418574883ec70418bf0488bd9488b4128", 0x0)],
 );
-const WEAK_BIND: Signature = sig(
-    "weak bind",
-    &[("48895c2418565741564883ec204c8bc24c8bf133c089442440", 0x0)],
-);
-const VISUAL_SWITCH: Signature = sig(
-    "visual switch",
-    &[("48895c2410488974241855574156488bec4883ec60488bf1", 0x0)],
-);
 const VISUAL_SYNC: Signature = sig(
     "visual sync",
     &[("48895c2408574883ec20488bf9488b4920488b01ff90b0000000", 0x0)],
@@ -185,13 +177,6 @@ const ITEM_OVERRIDE: Signature = sig(
     "item override",
     &[("48895c2408574883ec3048837a1810488bd94c8b5210488bca", 0x0)],
 );
-const CANONICAL: Signature = sig(
-    "canonical squad",
-    &[(
-        "40534883ec20488bd94885c97452488b01ba10000000ff909800000084c07409",
-        0x0,
-    )],
-);
 /// The spawn's call to the squad manager getter.
 const MANAGER_GET_CALL: Signature = sig(
     "manager getter call",
@@ -201,10 +186,6 @@ const MANAGER_GET_CALL: Signature = sig(
 const HOLDER_GET_CALL: Signature = sig(
     "holder getter call",
     &[("e8????????488bc84885c00f84????????488b80a8000000", 0x0)],
-);
-const ORIGINAL_DEATH: Signature = sig(
-    "original death",
-    &[("48895c2418555657415641574883ec400f297424304c8bf2", 0x0)],
 );
 const DROP_SPECIAL: Signature = sig(
     "drop special",
@@ -240,16 +221,8 @@ const STOCK: &[Signature] = &[
         &[("488bc44c89401848895010555356574154415541564157488d68a8", 0x0)],
     ),
     sig(
-        "squad member equipment",
-        &[("488954241048894c2408555356574154415541564157488d6c24e14881ecb80000004c8be9", 0x0)],
-    ),
-    sig(
         "squad member refresh",
         &[("48895c240848896c2410565741564881ec900000004c8bf2", 0x0)],
-    ),
-    sig(
-        "squad reinforcement",
-        &[("4889542410555356574154415541564157488dac2438ffffff", 0x0)],
     ),
     sig(
         "ammo share getter",
@@ -264,10 +237,6 @@ const STOCK: &[Signature] = &[
         &[("48895c24084889742410574c8b4208488bf9488b0248be398ee3388ee3388e", 0x0)],
     ),
     sig(
-        "gun constructor",
-        &[("48895c241848894c2408555657415641574883ec20498be9", 0x0)],
-    ),
-    sig(
         "carried geometry builder",
         &[("488bc4488958105556574154415541564157488da868feffff", 0x0)],
     ),
@@ -279,6 +248,14 @@ const STOCK: &[Signature] = &[
         "visual move",
         &[("48895c2408574883ec20488b02488bda488901488bf94883c1084883c208e8????????488d5320", 0x0)],
     ),
+];
+
+/// The catalog's stock functions this plugin relies on, each required to
+/// resolve.
+const CATALOG_STOCK: [&CStr; 3] = [
+    c"squad member wiring",
+    c"squad member creation",
+    c"gun constructor",
 ];
 
 const HUMAN: &str = ".?AVHumanGunner@Leonardo@@";
@@ -295,7 +272,8 @@ const RESERVE_DESTROY_BEFORE: &[u8] = &[0x48, 0x89, 0x5c, 0x24, 0x08];
 const CALL_LEN: usize = 5;
 
 /// The sites, or why this build is not supported.
-pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
+pub(crate) fn sites(image: &Image, catalog: Catalog) -> Result<Sites, String> {
+    let callee = |name: &CStr| catalog(name, SYMBOL_USE_CALL);
     let call_to = |site: usize, target: usize, what: &str| {
         if image.branch_target(site) == Some(target) {
             Ok(())
@@ -319,6 +297,9 @@ pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
     for stock in STOCK {
         image.find(stock)?;
     }
+    for stock in CATALOG_STOCK {
+        catalog(stock, SYMBOL_USE_ADDRESS)?;
+    }
 
     let sites = Sites {
         death_call: image.call(&DEATH_CALL)?,
@@ -329,8 +310,8 @@ pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
         reserve_writer: image.find(&RESERVE_WRITER)?,
         reserve_load: image.find(&RESERVE_LOAD)?,
         reserve_destroy: image.find(&RESERVE_DESTROY)?,
-        string_copy: image.find(&STRING_COPY)?,
-        string_destroy: image.find(&STRING_DESTROY)?,
+        string_copy: callee(c"string copy")?,
+        string_destroy: callee(c"string destroy")?,
         detach: image.find(&DETACH)?,
         ammo_dispose: image.find(&AMMO_DISPOSE)?,
         primary_add: image.find(&PRIMARY_ADD)?,
@@ -338,21 +319,25 @@ pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
         ammo_remove: image.find(&AMMO_REMOVE)?,
         import_rounds: image.find(&IMPORT_ROUNDS)?,
         ammo_set_record: image.find(&AMMO_SET_RECORD)?,
-        weak_bind: image.find(&WEAK_BIND)?,
-        visual_switch: image.find(&VISUAL_SWITCH)?,
+        weak_bind: callee(c"weak bind")?,
+        visual_switch: callee(c"model record rebind")?,
         visual_sync: image.find(&VISUAL_SYNC)?,
         spawn: image.find(&SPAWN)?,
         slot_type: image.find(&SLOT_TYPE)?,
         slot_context: image.find(&SLOT_CONTEXT)?,
         item_override: image.find(&ITEM_OVERRIDE)?,
-        canonical: image.find(&CANONICAL)?,
+        canonical: callee(c"canonical squad")?,
         manager_get: called(&MANAGER_GET_CALL)?,
         holder_get: called(&HOLDER_GET_CALL)?,
         human_vtable: human.methods_at,
     };
 
     // The hooked calls still call what their detours chain to.
-    call_to(sites.death_call, image.find(&ORIGINAL_DEATH)?, "death call")?;
+    call_to(
+        sites.death_call,
+        catalog(c"death handler", SYMBOL_USE_ADDRESS)?,
+        "death call",
+    )?;
     call_to(sites.collect_drop, image.find(&DROP_SPECIAL)?, "drop call")?;
     call_to(sites.collect_add, image.find(&PICKUP_ADD)?, "add call")?;
     for (what, site) in [
@@ -633,6 +618,39 @@ mod tests {
         ),
     ];
 
+    /// Stands in for Core's catalog on `build`: answers each called name with
+    /// the rva [`TABLE`] holds and "death handler" with the death call's
+    /// target in the unchanged `image`. Other names, and every name on a build
+    /// outside [`TABLE`], answer 0, so a refusal there comes from the plugin's
+    /// own signatures.
+    fn table_catalog(build: &str, image: &Image) -> impl Fn(&CStr, u32) -> Result<usize, String> {
+        let table = TABLE
+            .iter()
+            .find(|(b, _)| *b == build)
+            .map(|(_, sites)| *sites);
+        let death = image
+            .call(&DEATH_CALL)
+            .ok()
+            .and_then(|call| image.branch_target(call))
+            .unwrap_or(0);
+        move |name, _| {
+            let Some(t) = table else { return Ok(0) };
+            Ok(match name.to_bytes() {
+                b"string copy" => t.string_copy,
+                b"string destroy" => t.string_destroy,
+                b"weak bind" => t.weak_bind,
+                b"model record rebind" => t.visual_switch,
+                b"canonical squad" => t.canonical,
+                b"death handler" => death,
+                _ => 0,
+            })
+        }
+    }
+
+    fn resolve(build: &str, image: &Image) -> Result<Sites, String> {
+        sites(image, &table_catalog(build, image))
+    }
+
     #[test]
     fn sites_resolve_where_the_build_table_had_them() {
         for (build, expected) in TABLE {
@@ -641,7 +659,11 @@ mod tests {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");
                 continue;
             };
-            assert_eq!(sites(&Image::mapped(&mapped)), Ok(expected), "{build}");
+            assert_eq!(
+                resolve(build, &Image::mapped(&mapped)),
+                Ok(expected),
+                "{build}"
+            );
         }
     }
 
@@ -649,7 +671,7 @@ mod tests {
     fn sites_resolve_on_every_september_build() {
         for build in BUILDS_2026 {
             if let Some(mapped) = reference(build, "logic.dll") {
-                assert!(sites(&Image::mapped(&mapped)).is_ok(), "{build}");
+                assert!(resolve(build, &Image::mapped(&mapped)).is_ok(), "{build}");
             }
         }
     }
@@ -660,7 +682,7 @@ mod tests {
     fn the_december_builds_are_refused() {
         for build in BUILDS.into_iter().filter(|b| !BUILDS_2026.contains(b)) {
             if let Some(mapped) = reference(build, "logic.dll") {
-                assert!(sites(&Image::mapped(&mapped)).is_err(), "{build}");
+                assert!(resolve(build, &Image::mapped(&mapped)).is_err(), "{build}");
             }
         }
     }
@@ -672,14 +694,14 @@ mod tests {
             let Some(mapped) = reference(build, "logic.dll") else {
                 continue;
             };
-            let sites = sites(&Image::mapped(&mapped)).unwrap();
+            let sites = resolve(build, &Image::mapped(&mapped)).unwrap();
             for (rva, len, kind, name) in sites.hooks() {
                 let before = &mapped.image[rva..rva + len];
                 if kind == PATCH_KIND_CALL {
                     assert_eq!(before[0], 0xe8, "{build} {name}");
                 } else {
                     assert!(
-                        defiance_core::decode::validate_copy(before).is_ok(),
+                        defiance_sites::decode::validate_copy(before).is_ok(),
                         "{build} {name}"
                     );
                 }
@@ -693,13 +715,14 @@ mod tests {
         let Some(mapped) = reference(build, "logic.dll") else {
             return;
         };
+        let catalog = table_catalog(build, &Image::mapped(&mapped));
         let mut changed = mapped.image.clone();
         changed[expected.rebuild + 1] ^= 0x01;
         let image = Image {
             image: &changed,
             base: mapped.base,
         };
-        assert!(sites(&image).is_err());
+        assert!(sites(&image, &catalog).is_err());
     }
 
     #[test]
@@ -708,6 +731,7 @@ mod tests {
         let Some(mapped) = reference(build, "logic.dll") else {
             return;
         };
+        let catalog = table_catalog(build, &Image::mapped(&mapped));
         let mut changed = mapped.image.clone();
         // The call's displacement is a wildcard in its signature, so only the
         // target check catches this.
@@ -716,6 +740,6 @@ mod tests {
             image: &changed,
             base: mapped.base,
         };
-        assert!(sites(&image).is_err());
+        assert!(sites(&image, &catalog).is_err());
     }
 }

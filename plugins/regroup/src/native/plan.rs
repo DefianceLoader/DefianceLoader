@@ -57,13 +57,8 @@ pub(super) unsafe fn member(e: usize, pool: usize) -> Result<Member, &'static st
         return Err("selection contains a non-infantry member");
     }
     let f = facets(e);
-    let (ai, select, team) = (q(f, 0x28), q(f, 0x50), q(f, 0x20));
-    if ai == 0
-        || q(ai, 0) != address(sites::HUMAN_AI)
-        || select == 0
-        || byte(select, 0x18) == 0
-        || byte(ai, 0x130) != 0
-    {
+    let (ai, select, team) = (human_ai(e), q(f, 0x50), q(f, 0x20));
+    if ai == 0 || select == 0 || byte(select, 0x18) == 0 || byte(ai, 0x130) != 0 {
         return Err("only living selectable infantry are supported");
     }
     if team == 0 || std::mem::transmute::<usize, Predicate>(method(team, 0x80))(team) == 0 {
@@ -99,7 +94,7 @@ pub(super) unsafe fn member(e: usize, pool: usize) -> Result<Member, &'static st
         }
         let begin = q(spec, 0x210);
         let end = q(spec, 0x218);
-        if end < begin || (end - begin) % 16 != 0 || (end - begin) / 16 > 128 {
+        if end < begin || !(end - begin).is_multiple_of(16) || (end - begin) / 16 > 128 {
             return Err("invalid weapon ammunition types");
         }
         guns.push(Gun {

@@ -21,6 +21,7 @@ use crate::plan::{self, Kind, Plan, Write};
 use crate::shadow::{BAND_BOX, BOX_MAX, BOX_MIN, CASTERS_SIZE, LAYOUTS, LOOP_BAND, RANGE_PATTERN};
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 /// The walk over the cascade's casters: `mov r13, [rsp + 0x68]` (the vector's
@@ -67,7 +68,7 @@ impl Setting {
 }
 
 /// The view's shadow-map resolution (an int just before
-/// [`crate::shadow::Layout::cascade_count`]), set by [`plan`].
+/// [`crate::shadow::Layout::cascade_count`]), set by [`plan()`].
 static RESOLUTION_AT: AtomicUsize = AtomicUsize::new(0);
 /// [`Setting::texels`], as `f32` bits.
 static TEXELS: AtomicU32 = AtomicU32::new(0);
@@ -233,14 +234,14 @@ pub fn plan(api: &Api, setting: &str) -> Result<Plan, String> {
     })
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     if Setting::parse(setting) == Setting::Engine {
-        return;
+        return Feature::Off;
     }
     let result = plan(api, setting).and_then(|plan| {
         plan::apply(api, &plan).map_err(|_| "it could not be patched".to_string())
     });
-    match result {
+    match &result {
         Ok(()) => {
             #[cfg(feature = "small-caster-count")]
             let _ = count::LOG.set(api.log);
@@ -256,6 +257,7 @@ pub fn install(api: &Api, setting: &str) {
             &format!("shadow small casters: {e}; every caster is drawn"),
         ),
     }
+    result.into()
 }
 
 impl core::fmt::Display for Setting {
@@ -303,12 +305,11 @@ mod count {
         }
         let mut text = String::from("shadow small casters (per walk, kept/dropped):");
         for c in 0..8 {
-            if t.walks[c] > 0 {
-                text += &format!(
-                    " c{c} {}/{}",
-                    t.kept[c] / t.walks[c],
-                    t.dropped[c] / t.walks[c]
-                );
+            if let (Some(kept), Some(dropped)) = (
+                t.kept[c].checked_div(t.walks[c]),
+                t.dropped[c].checked_div(t.walks[c]),
+            ) {
+                text += &format!(" c{c} {}/{}", kept, dropped);
             }
         }
         *t = Totals {
@@ -351,11 +352,11 @@ mod tests {
         }
         let mut checked = 0;
         for path in paths {
-            let Ok(image) = defiance_core::pe::map_file(&path) else {
+            let Ok(image) = defiance_sites::pe::map_file(&path) else {
                 continue;
             };
             let find = |text: &str| -> Vec<usize> {
-                defiance_core::scan::scan(&image, &defiance_core::pattern::parse(text).unwrap())
+                defiance_sites::scan::scan(&image, &defiance_sites::pattern::parse(text).unwrap())
             };
             let site = find(LIST_PATTERN);
             // Builds before the band hooks have no walk of this shape.

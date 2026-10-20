@@ -1,0 +1,54 @@
+name: Symbol request
+description: Ask for a game function to be added to Core's game-symbols catalog.
+title: "Symbol request: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The catalog is listed in `docs/game-symbols.md`.
+        A name is added when Core can resolve it by signature on every supported
+        build and refuse it on its own when a build changes it.
+  - type: input
+    id: function
+    attributes:
+      label: Function
+      description: What the function does, and a suggested name in the catalog's style (lower case words, such as "squad member creation").
+    validations:
+      required: true
+  - type: dropdown
+    id: module
+    attributes:
+      label: Module
+      options:
+        - logic.dll
+        - game.dll
+    validations:
+      required: true
+  - type: textarea
+    id: locate
+    attributes:
+      label: How to find it
+      description: An RVA with the build it belongs to (store and date), a byte signature, or the caller you reach it from.
+    validations:
+      required: true
+  - type: checkboxes
+    id: uses
+    attributes:
+      label: Uses
+      description: What your plugin does with it beyond reading the address.
+      options:
+        - label: Call it
+        - label: Hook its entry
+        - label: Patch a call site
+  - type: textarea
+    id: abi
+    attributes:
+      label: Prototype
+      description: Arguments and return value as far as you know them, and the calling thread.
+  - type: textarea
+    id: plugins
+    attributes:
+      label: Who needs it
+      description: The plugin or plugins that would use it, and whether they bind it themselves today.
+    validations:
+      required: true

@@ -1,0 +1,17 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2021"
+
+# A standalone project, not a member of any enclosing workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+defiance-plugin = "{{sdk_version}}"
+
+[profile.release]
+# A panic must never unwind across the C boundary into the game.
+panic = "abort"

@@ -37,7 +37,7 @@ temporary transition or timer cannot permanently suppress a later safe repair.
 Install this companion's DLL and `.plugin.json` beside the loader plugins. It
 requires `defiance.moving-actions` and is off by default; enable it with
 `enabled = true` (or disable it with `enabled = false`) in
-`[defiance.moving-actions-render-sync]` in `DefianceLoader/config/infantry.ini`
+`[defiance.moving-actions-render-sync]` in `DefianceLoader/config/settings.ini`
 and restart. No installed game file is patched on disk.
 
 ## Supported builds
@@ -67,3 +67,14 @@ stock model rebind and loaded-switch handoff, with shims for World2 node
 callbacks and simulated firing. It verifies repair guards, original-call
 forwarding, quiet normal updates, bounded mismatch/skip diagnostics, and repair
 reporting. It does not verify rendered appearance in a live game.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| logic.dll | `Gun::vfunc_27` | function entry | 0x29ae40 |
+| logic.dll | `Gun::vfunc_28` | function entry | 0x29b5c0 |
+| logic.dll | `HumanGunner::vfunc_5` | function entry | 0x2d84b0 |
+| logic.dll | `HumanGunnerClient::vfunc_5` | function entry | 0x2dd430 |

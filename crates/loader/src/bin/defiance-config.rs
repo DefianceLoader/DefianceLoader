@@ -1,9 +1,8 @@
 //! Preview or apply the loader's explicit configuration migration.
 //!
-//! The loader never migrates on its own: it reads the current files and keeps
-//! working. This tool is the explicit step. It previews by default; `--apply`
-//! writes through a temporary file plus replace, keeps a `.defiance-backup`
-//! copy, and records the schema version only after every write succeeds.
+//! This tool previews by default. `--apply` consolidates legacy group files,
+//! migrates bootstrap keys, keeps recoverable backups, and records the schema
+//! version only after the settings write succeeds.
 //!
 //! ```text
 //! defiance-config --game "C:\Games\...\bin"    # preview
@@ -18,7 +17,7 @@
 //! directory with no `trm.exe` at either level is refused, never reported as
 //! up to date.
 //!
-//! Besides moving legacy loader keys into `core.ini [loader]`, `--apply`
+//! Besides moving legacy loader keys into `settings.ini [loader]`, `--apply`
 //! removes a legacy `plugins` override that resolves exactly to the default
 //! `root/plugins` (see [`migration::plan_default_plugins_override`]).
 //!
@@ -29,7 +28,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use defiance_loader::config::{builtin, defaults, migration, parse, paths};
+use defiance_loader::config::{consolidation, migration, parse, paths};
 use paths::Paths;
 
 const USAGE: &str = "\
@@ -42,7 +41,7 @@ usage: defiance-config [--game DIR] [--apply | --report]
   (no option)     preview the configuration migration; writes nothing
   --apply         write the previewed changes, keeping .defiance-backup copies
   --report        print every resolved setting with where it came from
-  --defaults DIR  write commented default group files into DIR
+  --defaults DIR  write one commented settings.ini into DIR
 ";
 
 fn main() -> ExitCode {
@@ -106,29 +105,115 @@ fn main() -> ExitCode {
 
     report_plugin_mismatch(&paths);
 
-    match migration::read_state(&paths.config_dir) {
-        Ok(state) => {
-            if let Err(reason) = migration::check_supported(&state) {
-                return fail(&reason);
-            }
-        }
+    let state = match migration::read_state(&paths.config_dir) {
+        Ok(state) => state,
         Err(e) => return fail(&format!("could not read config metadata: {e}")),
+    };
+    if let Err(reason) = migration::check_supported(&state) {
+        return fail(&reason);
     }
 
-    let core_path = paths.config_dir.join("core.ini");
-    let core_text = match read_optional(&core_path) {
+    let settings_path = paths.config_dir.join(consolidation::SETTINGS_FILE);
+    let settings_text = match read_optional(&settings_path) {
         Ok(text) => text,
         Err(reason) => return fail(&reason),
     };
-    if core_text
+    if settings_text
         .as_ref()
         .is_some_and(|text| !parse::parse(text).issues.is_empty())
     {
-        return fail("core.ini is not parseable; no files changed");
+        return fail("settings.ini is not parseable; no files changed");
     }
-    let mut plan = migration::plan_loader_keys(&bootstrap, &core_path, core_text.as_deref());
-    if let Some(reason) = &plan.refuse {
+    let consolidation = if settings_text.is_none() {
+        match consolidation::plan(&paths.config_dir) {
+            Ok(plan) => plan,
+            Err(reason) => return fail(&format!("{reason}; no files changed")),
+        }
+    } else {
+        migration::Plan {
+            changes: Vec::new(),
+            refuse: None,
+        }
+    };
+    if let Some(reason) = &consolidation.refuse {
         return fail(reason);
+    }
+    let raw_sources = consolidation
+        .changes
+        .first()
+        .map(|change| change.after.clone());
+    let initial_settings = raw_sources
+        .as_deref()
+        .or(settings_text.as_deref())
+        .unwrap_or("");
+    if !parse::parse(initial_settings).issues.is_empty() {
+        return fail("legacy configuration is not parseable; no files changed");
+    }
+    let mut settings_plan = migration::plan_loader_keys(
+        &bootstrap,
+        &settings_path,
+        if raw_sources.is_some() {
+            Some(initial_settings)
+        } else {
+            settings_text.as_deref()
+        },
+    );
+    let mut settings_after = settings_plan
+        .changes
+        .first()
+        .map(|change| change.after.clone())
+        .unwrap_or_else(|| initial_settings.to_string());
+    if let Some(reason) = &settings_plan.refuse {
+        return fail(reason);
+    }
+    // Recording the new schema claims the old generated default is gone, so
+    // the plan carries the same flip startup makes, on top of the moved keys.
+    if state.schema_version < migration::UNKNOWN_BUILD_DEFAULT_SCHEMA {
+        let current = settings_plan
+            .changes
+            .first()
+            .map(|change| change.after.clone())
+            .or_else(|| settings_text.clone());
+        let flip = migration::plan_unknown_build_default(
+            &bootstrap,
+            &settings_path,
+            current.as_deref().or(Some(initial_settings)),
+        );
+        if let Some(flipped) = flip.changes.into_iter().next() {
+            settings_after = flipped.after.clone();
+            match settings_plan.changes.first_mut() {
+                Some(change) => change.after = flipped.after,
+                None => settings_plan.changes.push(flipped),
+            }
+        }
+    }
+    if let Some(change) = settings_plan.changes.first() {
+        settings_after = change.after.clone();
+    }
+    if settings_text.is_none() {
+        settings_after =
+            defiance_loader::config::complete_settings(&settings_after, &bootstrap, &[]);
+        if raw_sources.is_none() {
+            match settings_plan.changes.first_mut() {
+                Some(change) => change.after = settings_after.clone(),
+                None => settings_plan.changes.push(migration::Change {
+                    path: settings_path.clone(),
+                    before: None,
+                    after: settings_after.clone(),
+                }),
+            }
+        }
+    }
+    let mut plan = migration::Plan {
+        changes: Vec::new(),
+        refuse: None,
+    };
+    if raw_sources.is_some() {
+        let mut change = consolidation.changes[0].clone();
+        change.after = settings_after.clone();
+        plan.changes.push(change);
+    } else {
+        plan.changes.extend(settings_plan.changes.clone());
     }
     if let Some(change) =
         migration::plan_default_plugins_override(&paths, &bootstrap, &bootstrap_text)
@@ -171,6 +256,15 @@ fn main() -> ExitCode {
     if let Err(e) = migration::apply(&plan) {
         return fail(&format!("migration failed: {e}"));
     }
+    if let Some(expected_sources) = raw_sources.as_deref() {
+        if let Err(reason) =
+            consolidation::archive_sources(&paths.config_dir, expected_sources, &settings_after)
+        {
+            return fail(&format!(
+                "configuration migrated but legacy files remain: {reason}"
+            ));
+        }
+    }
     if let Err(e) = migration::write_state(&paths.config_dir, &migration::State::default()) {
         return fail(&format!(
             "migration wrote the files but not the metadata: {e}"
@@ -186,17 +280,50 @@ fn write_defaults(dir: &std::path::Path) -> ExitCode {
     if let Err(e) = std::fs::create_dir_all(dir) {
         return fail(&format!("could not create {}: {e}", dir.display()));
     }
-    for group in builtin::GROUPS {
-        let path = dir.join(format!("{group}.ini"));
-        if path.exists() {
-            println!("kept {}", path.display());
-            continue;
-        }
-        if let Err(e) = std::fs::write(&path, defaults::render_group(group)) {
-            return fail(&format!("could not write {}: {e}", path.display()));
-        }
-        println!("wrote {}", path.display());
+    let path = dir.join(consolidation::SETTINGS_FILE);
+    if path.exists() {
+        println!("kept {}", path.display());
+        return ExitCode::SUCCESS;
     }
+    let state = match migration::read_state(dir) {
+        Ok(state) => state,
+        Err(error) => return fail(&format!("could not read config metadata: {error}")),
+    };
+    if let Err(reason) = migration::check_supported(&state) {
+        return fail(&reason);
+    }
+    let sources = match consolidation::plan(dir) {
+        Ok(plan) => plan,
+        Err(reason) => return fail(&reason),
+    };
+    if let Some(reason) = sources.refuse {
+        return fail(&reason);
+    }
+    let expected_sources = sources.changes.first().map(|change| change.after.clone());
+    let before = expected_sources.as_deref().unwrap_or("");
+    if !parse::parse(before).issues.is_empty() {
+        return fail("legacy configuration is not parseable; no files changed");
+    }
+    let text = defiance_loader::config::complete_settings(before, &parse::parse(""), &[]);
+    let mut plan = sources;
+    if let Some(change) = plan.changes.first_mut() {
+        change.after = text.clone();
+    } else {
+        plan.changes.push(migration::Change {
+            path: path.clone(),
+            before: None,
+            after: text.clone(),
+        });
+    }
+    if let Err(error) = migration::apply(&plan) {
+        return fail(&format!("could not write {}: {error}", path.display()));
+    }
+    if let Some(expected_sources) = expected_sources.as_deref() {
+        if let Err(reason) = consolidation::archive_sources(dir, expected_sources, &text) {
+            return fail(&format!("wrote defaults but legacy files remain: {reason}"));
+        }
+    }
+    println!("wrote {}", path.display());
     ExitCode::SUCCESS
 }
 

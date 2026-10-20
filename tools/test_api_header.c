@@ -1,4 +1,5 @@
 #include "../crates/api/include/defiance.h"
+#include "../crates/api/include/defiance_sites.h"
 
 #ifdef __cplusplus
 #define CHECK static_assert
@@ -29,6 +30,9 @@ CHECK(offsetof(DefianceTraceEventV1, frames) == 304, "trace frames offset");
 CHECK(sizeof(DefianceTraceStatsV1) == 32, "trace statistics layout");
 CHECK(sizeof(DefianceTraceCaptureV1) == 40, "trace capture table layout");
 CHECK(sizeof(DefianceMultiplayerV1) == 16, "multiplayer table layout");
+CHECK(sizeof(DefiancePatchOwnerV1) == 32, "patch owner layout");
+CHECK(offsetof(DefiancePatchOwnerV1, name_len) == 24, "patch owner name length offset");
+CHECK(sizeof(DefiancePatchOwnersV1) == 8, "patch owners table layout");
 CHECK(sizeof(DefianceSessionV1) == 24, "session table layout");
 CHECK(offsetof(DefianceSessionV1, before_mission) == 16, "session before_mission offset");
 CHECK(sizeof(DefianceMissionFrameV1) == 16, "mission frame layout");
@@ -47,6 +51,7 @@ CHECK(sizeof(DefianceGameAccessV1) == 56, "game access table layout");
 CHECK(sizeof(DefianceRelationV1) == 16, "relation table layout");
 CHECK(offsetof(DefianceRelationV1, relation) == 8, "relation query offset");
 CHECK(sizeof(DefianceFacetsV1) == 8, "facets table layout");
+CHECK(sizeof(DefianceFacetsV2) == 16, "facets v2 table layout");
 CHECK(sizeof(DefianceSelectionSnapshotV1) == 16, "selection snapshot table layout");
 CHECK(offsetof(DefianceSelectionSnapshotV1, copy_command_targets) == 8,
       "selection snapshot command targets offset");
@@ -58,3 +63,7 @@ CHECK(offsetof(DefiancePatchV1, install) == 16, "patch install offset");
 CHECK(offsetof(DefiancePatchV1, contract) == 24, "patch contract offset");
 CHECK(sizeof(DefianceBuildV1) == 8, "build table layout");
 CHECK(offsetof(DefianceMemberStateV1, selected) == 16, "member flags offset");
+CHECK(sizeof(DefianceSiteAlternativeV1) == 16, "site alternative layout");
+CHECK(offsetof(DefianceSiteAlternativeV1, offset) == 8, "site alternative offset offset");
+CHECK(sizeof(DefianceSitesV1) == 64, "sites table layout");
+CHECK(offsetof(DefianceSitesV1, read) == 56, "sites read offset");

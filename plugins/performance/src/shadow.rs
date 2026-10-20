@@ -70,6 +70,7 @@ use crate::plan::{self, Kind, Plan, Write};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 /// Diagnostic, never shipped: measure the stock pass without changing its cascades.
@@ -728,9 +729,9 @@ pub fn pad(band: &Band, margin: f32) -> Option<Band> {
             .map(|(a, b, c)| (order[a], order[b], order[c]));
         let moved = triples.find_map(|(a, b, c)| solve(new[a], new[b], new[c]))?;
         *corner = moved.map(|v| v as f32);
-        for k in 0..3 {
-            out.min[k] = out.min[k].min(corner[k]);
-            out.max[k] = out.max[k].max(corner[k]);
+        for (k, value) in corner.iter().copied().enumerate() {
+            out.min[k] = out.min[k].min(value);
+            out.max[k] = out.max[k].max(value);
         }
     }
     Some(out)
@@ -1546,7 +1547,7 @@ pub fn plan(api: &Api, cascades: &str, margin: &str) -> Result<Plan, String> {
 
 /// `cascades` is `shadow_cascades`, `all` leaving the pass alone; `margin` is
 /// `shadow_margin`.
-pub fn install(api: &Api, cascades: &str, margin: &str) {
+pub fn install(api: &Api, cascades: &str, margin: &str) -> Feature {
     let margin = self::margin(margin);
     let mode = Cascades::parse(cascades);
     #[cfg(feature = "shadow-timing")]
@@ -1563,7 +1564,7 @@ pub fn install(api: &Api, cascades: &str, margin: &str) {
         }
     }
     if !redirects(api, mode) {
-        return;
+        return Feature::Off;
     }
     let result = redirect(api).and_then(|redirect| {
         LAYOUT.store(redirect.layout, Ordering::Relaxed);
@@ -1583,7 +1584,7 @@ pub fn install(api: &Api, cascades: &str, margin: &str) {
                 LOG_INFO,
                 "shadow timing: measuring the stock all-cascade pass",
             );
-            return;
+            return Feature::Active;
         }
         Err(e) => {
             super::say(
@@ -1591,7 +1592,7 @@ pub fn install(api: &Api, cascades: &str, margin: &str) {
                 LOG_WARN,
                 &format!("shadow map: {e}; every cascade is redrawn each frame"),
             );
-            return;
+            return Feature::Refused(e);
         }
     };
     let result = rotation.and_then(|rotation| {
@@ -1613,7 +1614,7 @@ pub fn install(api: &Api, cascades: &str, margin: &str) {
         };
         plan::apply(api, &stubs).map_err(|_| "the cascade loop could not be hooked".to_string())
     });
-    match result {
+    match &result {
         Ok(()) => {
             let (code, what) = match mode {
                 Cascades::Rotate => (1, "one cascade a frame, in turn"),
@@ -1639,6 +1640,7 @@ pub fn install(api: &Api, cascades: &str, margin: &str) {
             &format!("shadow map: {e}; every cascade is redrawn each frame"),
         ),
     }
+    result.into()
 }
 
 #[cfg(test)]
@@ -2111,12 +2113,12 @@ mod tests {
             return;
         };
         let path = std::path::Path::new(&dir).join("bin").join("world2.dll");
-        let Ok(image) = defiance_core::pe::map_file(&path) else {
+        let Ok(image) = defiance_sites::pe::map_file(&path) else {
             return;
         };
         let find = |text: &str| {
-            let pattern = defiance_core::pattern::parse(text).unwrap();
-            defiance_core::scan::scan(&image, &pattern)
+            let pattern = defiance_sites::pattern::parse(text).unwrap();
+            defiance_sites::scan::scan(&image, &pattern)
         };
         let layout = LAYOUTS
             .iter()

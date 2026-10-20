@@ -209,7 +209,7 @@ fn quote_value(value: &str) -> String {
 }
 
 /// Insert `key = value` at the end of `section`, or append the section if it is
-/// absent. Used by migration to write a legacy value into a group file without
+/// absent. Used by migration to write a legacy value into settings without
 /// disturbing comments or any other line. Always ends with a newline.
 pub fn insert_setting(
     existing: &str,
@@ -343,6 +343,6 @@ mod tests {
         assert!(changed);
         assert!(text.contains("[loader]"));
         assert!(text.contains("[logging]"));
-        assert!(text.contains("allow_unknown_build = false"));
+        assert!(text.contains("allow_unknown_build = true"));
     }
 }

@@ -7,6 +7,7 @@ import unittest
 import hashlib
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import builds
 import patch_inventory as inventory
@@ -53,6 +54,15 @@ def locate_helper(image, field):
     return matches[0]
 
 
+def run_cases(cases):
+    """Run independent inventory cases together, returning results in input order."""
+    # Each inventory.run call owns a private host and temporary root, so these
+    # cases can overlap while assertions and reporting stay deterministic.
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(inventory.run, *args, **kwargs) for args, kwargs in cases]
+        return [future.result() for future in futures]
+
+
 class PassengerTargetStartup(unittest.TestCase):
     def test_installed_moving_grenades_start_and_reload(self):
         game = os.environ.get("DEFIANCE_GAME_DIR")
@@ -81,13 +91,18 @@ class PassengerTargetStartup(unittest.TestCase):
         metadata = json.loads(manifest.read_text(encoding="utf-8"))
         print(f"Installed moving-grenades {metadata['version']}: "
               f"{hashlib.sha256(dll.read_bytes()).hexdigest()}")
+        ordered_ids = sorted(ids)
+        cases = [((build, found, ordered_ids, reverse),
+                  {"reload": True} if reload else {})
+                 for reverse in (False, True) for reload in (False, True)]
+        results = run_cases(cases)
         for reverse in (False, True):
             with self.subTest(reverse=reverse):
-                startup = inventory.run(build, found, sorted(ids), reverse)
+                index = int(reverse) * 2
+                startup, reloaded = results[index:index + 2]
                 for plugin in (PLUGIN, grenades, actions):
                     self.assertEqual(startup["states"].get(plugin), "Active",
                                      "\n".join(startup["errors"]))
-                reloaded = inventory.run(build, found, sorted(ids), reverse, reload=True)
                 for plugin in (PLUGIN, grenades, actions):
                     self.assertEqual(reloaded["states"].get(plugin), "Active",
                                      "\n".join(reloaded["errors"]))
@@ -131,7 +146,15 @@ class PassengerTargetStartup(unittest.TestCase):
                 continue
             with self.subTest(build=build.name):
                 tested += 1
-                solo = inventory.run(build, found, inventory.closure(found, PLUGIN))
+                solo_ids = inventory.closure(found, PLUGIN)
+                all_ids = sorted(found)
+                solo, full_forward, full_reverse, reload_solo, reload_all = run_cases([
+                    ((build, found, solo_ids), {}),
+                    ((build, found, all_ids, False), {}),
+                    ((build, found, all_ids, True), {}),
+                    ((build, found, solo_ids), {"reload": True}),
+                    ((build, found, all_ids), {"reload": True}),
+                ])
                 self.assertEqual(solo["states"].get(PLUGIN), "Active", "\n".join(solo["errors"]))
                 spans = inventory.own(solo, PLUGIN)
                 image = Image(build.require().logic)
@@ -146,16 +169,15 @@ class PassengerTargetStartup(unittest.TestCase):
                         self.assertEqual(matches[0][3], "function", f"{field} must use an entry detour")
                         self.assertGreaterEqual(matches[0][2], 5,
                                                 f"{field} must cover a complete entry detour")
-                for reverse in (False, True):
-                    full = inventory.run(build, found, sorted(found), reverse)
-                    self.assertEqual(full["states"].get(PLUGIN), "Active", "\n".join(full["errors"]))
-                    self.assertEqual(inventory.own(full, PLUGIN), spans)
-                for label, ids, expected_spans in (
-                    ("alone", inventory.closure(found, PLUGIN), spans),
-                    ("with all plugins", sorted(found), inventory.own(full, PLUGIN)),
+                for reverse, full in ((False, full_forward), (True, full_reverse)):
+                    with self.subTest(build=build.name, reverse=reverse):
+                        self.assertEqual(full["states"].get(PLUGIN), "Active", "\n".join(full["errors"]))
+                        self.assertEqual(inventory.own(full, PLUGIN), spans)
+                for label, reloaded, expected_spans in (
+                    ("alone", reload_solo, spans),
+                    ("with all plugins", reload_all, inventory.own(full_reverse, PLUGIN)),
                 ):
                     with self.subTest(build=build.name, reload=label):
-                        reloaded = inventory.run(build, found, ids, reload=True)
                         self.assertEqual(reloaded["states"].get(PLUGIN), "Active",
                                          "\n".join(reloaded["errors"]))
                         self.assertEqual(inventory.own(reloaded, PLUGIN), expected_spans)

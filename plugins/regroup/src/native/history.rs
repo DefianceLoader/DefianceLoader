@@ -98,18 +98,15 @@ pub(super) unsafe fn remember(p: &Plan) -> Result<(), &'static str> {
                 .find(|(_, o)| o.destination.key() == key)
                 .map(|(&k, _)| k)
                 .unwrap_or(key);
-            if !h.origins.contains_key(&origin_key) {
+            if let std::collections::btree_map::Entry::Vacant(e) = h.origins.entry(origin_key) {
                 let team = string_bytes(source.holder + 0xf8)?;
-                h.origins.insert(
-                    origin_key,
-                    Origin {
-                        _identity: original.clone(),
-                        destination: original.clone(),
-                        species: q(source.holder, 0xc0),
-                        team,
-                        parked_select: None,
-                    },
-                );
+                e.insert(Origin {
+                    _identity: original.clone(),
+                    destination: original.clone(),
+                    species: q(source.holder, 0xc0),
+                    team,
+                    parked_select: None,
+                });
             }
             h.soldiers.insert(soldier.key(), (soldier, origin_key));
         }

@@ -1,5 +1,5 @@
 //! Checked menu windows bind the repair gates to their native prerequisites.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 pub(crate) const MENU_BEFORE: &[u8] = &[0x81, 0xe7, 0xba, 0x65, 0xf7, 0xff];
 const MENU: Signature = sig(

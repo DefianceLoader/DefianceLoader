@@ -9,10 +9,32 @@
 //! resolve to exactly one place and every hooked entry must decode to the span
 //! the hook displaces, so a build where any of it moved or changed shape
 //! resolves to an error and the plugin hooks nothing.
-use defiance_core::{
-    decode,
-    sites::{sig, Image, Signature},
-};
+//!
+//! Functions Core's game-symbol catalog names come from the catalog instead of
+//! a private signature, so a signature fixed there reaches regroup too. The
+//! checks above still run on the rvas the catalog gives.
+use core::ffi::CStr;
+use defiance_api::{SYMBOL_USE_ADDRESS, SYMBOL_USE_CALL, SYMBOL_USE_ENTRY_HOOK};
+use defiance_sites::{decode, sig, Image, Signature};
+
+/// How one site is found: by regroup's own signature, or by name and use
+/// (`SYMBOL_USE_*`) in Core's catalog.
+enum Site {
+    Find(Signature),
+    Catalog(&'static CStr, u32),
+}
+
+impl Site {
+    fn name(&self) -> &'static str {
+        match self {
+            Site::Find(signature) => signature.name,
+            Site::Catalog(name, _) => name.to_str().unwrap_or("catalog symbol"),
+        }
+    }
+}
+
+/// Resolves a catalog name for a use in a module (`c"logic.dll"`) to its rva.
+pub type Catalog<'a> = &'a dyn Fn(&CStr, u32, &CStr) -> Result<usize, String>;
 
 pub const SPAWN: usize = 0;
 pub const ADD: usize = 1;
@@ -43,12 +65,10 @@ pub const CREATE_CALL: usize = 21;
 pub const WIRE_CALL: usize = 22;
 pub const TEMPLATES_CALL: usize = 23;
 pub const SPAWN_FALLBACK_CALL: usize = 24;
-/// The HumanAiFacet primary vtable.
-pub const HUMAN_AI: usize = 25;
 /// The Gun primary vtable.
-pub const GUN: usize = 26;
+pub const GUN: usize = 25;
 /// The number of logic.dll sites.
-pub const COUNT: usize = 27;
+pub const COUNT: usize = 26;
 
 /// The game.dll input dispatch, hooked.
 pub const INPUT: usize = 0;
@@ -84,19 +104,16 @@ pub struct Sites {
     pub offsets: Offsets,
 }
 
-const LOGIC: [Signature; 25] = [
-    sig(
+const LOGIC: [Site; 25] = [
+    Site::Find(sig(
         "spawn",
         &[(
             "488bc44c8948204c894018488950104889480853565741544155415641574881ecb0030000",
             0x0,
         )],
-    ),
-    sig(
-        "add",
-        &[("48895c24204889542410565741564883ec30488bf2488bf9", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Catalog(c"squad add", SYMBOL_USE_CALL),
+    Site::Find(sig(
         "remove",
         &[
             (
@@ -108,73 +125,58 @@ const LOGIC: [Signature; 25] = [
                 0x0,
             ),
         ],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "remove gunner",
         &[("4c8b89e801000033c04c8b81f00100004c8bda4d2bc14c8bd1", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "cleanup",
         &[(
             "40534883ec2080b93001000000488bd90f85????????488b89c8010000",
             0x0,
         )],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "reserve",
         &[(
             "48895c24104889742418574883ec20488b590848b8ffffffffffffff1f",
             0x0,
         )],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "bind",
         &[(
             "48895c2408574883ec20488bd9488bfa488b094885c974094c8b41104d85c075034533c0493bf8742f4885c9740d48837910007406ff15????????488bd7488bcbe8????????488b034885c0740a48837810007403ff4018488bc3",
             0x0,
         )],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "free strings",
         &[(
             "48895c2410564883ec20488b19488bf14885db746548897c2430488b7908483bdf7411488bcbe8????????4883c320483bdf75ef488b0e488b5610488b7c2430482bd14883e2e04881fa0010000072184c8b41f84883c227492bc8488d41f84883f81f7720498bc8e8????????33c04889064889460848894610488b5c24384883c4205ec3ff15????????cccccccccc488b09",
             0x0,
         )],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "append",
         &[(
             "405355415541574883ec28488b41084c8bfa488b11498bef482bea482bc24d8be848c1fd03",
             0x0,
         )],
-    ),
-    sig(
-        "members",
-        &[("4889542410555356574154415541564157488dac2438ffffff", 0x0)],
-    ),
-    sig(
-        "wire",
-        &[(
-            "488954241048894c2408555356574154415541564157488d6c24e14881ecb80000004c8be9",
-            0x0,
-        )],
-    ),
-    sig(
+    )),
+    Site::Catalog(c"squad member creation", SYMBOL_USE_CALL),
+    Site::Catalog(c"squad member wiring", SYMBOL_USE_CALL),
+    Site::Find(sig(
         "templates",
         &[(
             "48894c2408555356574154415541564157488d6c24e14881eca80000004533ff",
             0x0,
         )],
-    ),
-    sig(
-        "string assign",
-        &[("48895c241048896c2418565741574883ec20488b6918498bf0", 0x0)],
-    ),
-    sig(
-        "weak bind",
-        &[("48895c2418565741564883ec204c8bc24c8bf133c089442440", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Catalog(c"string assign", SYMBOL_USE_CALL),
+    Site::Catalog(c"weak bind", SYMBOL_USE_CALL),
+    Site::Find(sig(
         "squad update",
         &[
             (
@@ -186,82 +188,76 @@ const LOGIC: [Signature; 25] = [
                 0x0,
             ),
         ],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "perk refresh",
         &[("40534881ecc0000000488bd9488b89600100004885c9743c", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "perk prepare",
         &[("48895c240848896c24104889742418574883ec40488bf10f57c0", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "perk update",
         &[("48895c2408574883ec40488bf90f29742430488b8960010000", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "perk member",
         &[(
             "48895c24084889742410574883ec40488bf90f29742430488b8960010000",
             0x0,
         )],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "export roster",
         &[("48895c2408574883ec20488bda498bc8ba14000000498bf8", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "resize roster",
         &[(
             "4889742410574883ec20488b7108488bf94c8b01488bce492bc848c1f903",
             0x0,
         )],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "create call",
         &[("e8????????4c8b6dd7488b5dcf488b75c74c8b75ff4d85f6", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "wire call",
         &[("e8????????488b06488bceff90b0000000488b48184885c97409", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "templates call",
         &[("e8????????488bd6498bcee8????????90498bc6488b5c2478", 0x0)],
-    ),
-    sig(
+    )),
+    Site::Find(sig(
         "spawn fallback call",
         &[(
             "e8????????4c8bac24c00000004c89ac24e0000000488bbc24b8000000",
             0x0,
         )],
-    ),
+    )),
 ];
 
-const GAME: [Signature; GAME_COUNT] = [
-    sig(
-        "input dispatch",
-        &[("48895c241048896c24184889742420574883ec308b1a488bf9", 0x0)],
-    ),
-    sig(
+const GAME: [Site; GAME_COUNT] = [
+    Site::Catalog(c"input dispatch", SYMBOL_USE_ENTRY_HOOK),
+    Site::Find(sig(
         "stock shortcuts",
         &[(
             "48895c241055565741564157488dac2440ffffff4881ecc0010000",
             0x0,
         )],
-    ),
-    sig(
-        "selection manager",
-        &[("40564883ec20488bf1488b49184885c90f84????????488b4910", 0x0)],
-    ),
-    sig(
+    )),
+    // Only read for a field offset.
+    Site::Catalog(c"selection manager update", SYMBOL_USE_ADDRESS),
+    Site::Find(sig(
         "hover",
         &[("40574883ec20488bf9488b89700100004885c90f84????????", 0x0)],
-    ),
+    )),
 ];
 
 const SQUAD_AI_CLASS: &str = ".?AVSquadAiFacet@Leonardo@@";
-const HUMAN_AI_CLASS: &str = ".?AVHumanAiFacet@Leonardo@@";
 const GUN_CLASS: &str = ".?AVGun@Leonardo@@";
 
 /// Each hooked call site and the function it must call.
@@ -296,7 +292,11 @@ const ROSTER_GETTER: &[u8] = b"\x48\x8b\x81\xc8\x01\x00\x00\x48\x85\xc0\x74";
 const ROSTER_GETTER_TAIL: &[u8] = b"\x48\x8b\x40\x10";
 
 /// The resolved sites, or why this build is not supported.
-pub fn sites(logic: &Image, game: &Image) -> Result<Sites, String> {
+pub fn sites(logic: &Image, game: &Image, catalog: Catalog) -> Result<Sites, String> {
+    let find = |image: &Image, module: &CStr, site: &Site| match site {
+        Site::Find(signature) => image.find(signature),
+        Site::Catalog(name, use_) => catalog(name, *use_, module),
+    };
     let mut sites = Sites {
         logic: [0; COUNT],
         game: [0; GAME_COUNT],
@@ -307,28 +307,27 @@ pub fn sites(logic: &Image, game: &Image) -> Result<Sites, String> {
             input_ui: 0,
         },
     };
-    for (rva, signature) in sites.logic.iter_mut().zip(&LOGIC) {
-        *rva = logic.find(signature)?;
+    for (rva, site) in sites.logic.iter_mut().zip(&LOGIC) {
+        *rva = find(logic, c"logic.dll", site)?;
     }
-    for (index, class) in [(HUMAN_AI, HUMAN_AI_CLASS), (GUN, GUN_CLASS)] {
-        sites.logic[index] = logic.primary_vtable(class)?.methods_at;
-    }
+    sites.logic[GUN] = logic.primary_vtable(GUN_CLASS)?.methods_at;
     for (site, callee) in CALLS {
         if logic.branch_target(sites.logic[site]) != Some(sites.logic[callee]) {
             return Err(format!(
                 "{} does not call {}",
-                LOGIC[site].name, LOGIC[callee].name
+                LOGIC[site].name(),
+                LOGIC[callee].name()
             ));
         }
     }
     for (index, span) in LOGIC_ENTRIES {
-        entry(logic, LOGIC[index].name, sites.logic[index], span)?;
+        entry(logic, LOGIC[index].name(), sites.logic[index], span)?;
     }
-    for (rva, signature) in sites.game.iter_mut().zip(&GAME) {
-        *rva = game.find(signature)?;
+    for (rva, site) in sites.game.iter_mut().zip(&GAME) {
+        *rva = find(game, c"game.dll", site)?;
     }
     for (index, span) in GAME_ENTRIES {
-        entry(game, GAME[index].name, sites.game[index], span)?;
+        entry(game, GAME[index].name(), sites.game[index], span)?;
     }
     sites.offsets = offsets(logic, game, &sites)?;
     Ok(sites)
@@ -410,7 +409,7 @@ mod tests {
                 0x5138f0, 0x446140, 0x4463d0, 0x43dc70, 0x43d8c0, 0x55c20, 0x9dcb0, 0x5f4e0,
                 0x5a070, 0x444de0, 0x4476a0, 0x443460, 0x24690, 0x244d0, 0x43d3c0, 0x331420,
                 0x3311c0, 0x332e80, 0x3315b0, 0x110240, 0xcf4a0, 0x443f7d, 0x446260, 0x442a42,
-                0x513c9a, 0x715640, 0x714738,
+                0x513c9a, 0x714738,
             ],
         ),
         (
@@ -419,7 +418,7 @@ mod tests {
                 0x513980, 0x4461d0, 0x446460, 0x43dd00, 0x43d950, 0x55cb0, 0x9dd40, 0x5f570,
                 0x5a100, 0x444e70, 0x447730, 0x4434f0, 0x24690, 0x244d0, 0x43d450, 0x3314b0,
                 0x331250, 0x332f10, 0x331640, 0x1102d0, 0xcf530, 0x44400d, 0x4462f0, 0x442ad2,
-                0x513d2a, 0x715690, 0x714568,
+                0x513d2a, 0x714568,
             ],
         ),
         (
@@ -428,7 +427,7 @@ mod tests {
                 0x526590, 0x459470, 0x4597f0, 0x450fa0, 0x450bf0, 0x56010, 0xa60b0, 0x5f560,
                 0x5a0e0, 0x458110, 0x45a500, 0x456790, 0x24830, 0x24670, 0x4507a0, 0x3400c0,
                 0x33fe60, 0x341b20, 0x340250, 0x118360, 0xd7540, 0x4572ad, 0x459672, 0x455d72,
-                0x52693a, 0x72a980, 0x729858,
+                0x52693a, 0x729858,
             ],
         ),
         (
@@ -437,7 +436,7 @@ mod tests {
                 0x526620, 0x459500, 0x459880, 0x451030, 0x450c80, 0x560a0, 0xa6140, 0x5f5f0,
                 0x5a170, 0x4581a0, 0x45a590, 0x456820, 0x24830, 0x24670, 0x450830, 0x340150,
                 0x33fef0, 0x341bb0, 0x3402e0, 0x1183f0, 0xd75d0, 0x45733d, 0x459702, 0x455e02,
-                0x5269ca, 0x72a9c0, 0x729888,
+                0x5269ca, 0x729888,
             ],
         ),
         (
@@ -446,7 +445,7 @@ mod tests {
                 0x526d10, 0x459ab0, 0x459e30, 0x4515e0, 0x451230, 0x56010, 0xa60b0, 0x5f560,
                 0x5a0e0, 0x458750, 0x45ab40, 0x456dd0, 0x24830, 0x24670, 0x450de0, 0x3400c0,
                 0x33fe60, 0x341b20, 0x340250, 0x118360, 0xd7540, 0x4578ed, 0x459cb2, 0x4563b2,
-                0x5270ba, 0x72b980, 0x72a858,
+                0x5270ba, 0x72a858,
             ],
         ),
         (
@@ -455,7 +454,7 @@ mod tests {
                 0x526da0, 0x459b40, 0x459ec0, 0x451670, 0x4512c0, 0x560a0, 0xa6140, 0x5f5f0,
                 0x5a170, 0x4587e0, 0x45abd0, 0x456e60, 0x24830, 0x24670, 0x450e70, 0x340150,
                 0x33fef0, 0x341bb0, 0x3402e0, 0x1183f0, 0xd75d0, 0x45797d, 0x459d42, 0x456442,
-                0x52714a, 0x72b9c0, 0x72a888,
+                0x52714a, 0x72a888,
             ],
         ),
         (
@@ -464,7 +463,7 @@ mod tests {
                 0x52b2e0, 0x45d4f0, 0x45d870, 0x455030, 0x454c80, 0x56010, 0xa60b0, 0x5f560,
                 0x5a0e0, 0x45c190, 0x45e580, 0x45a810, 0x24830, 0x24670, 0x454830, 0x3433a0,
                 0x343140, 0x344e00, 0x343530, 0x118360, 0xd7540, 0x45b32d, 0x45d6f2, 0x459df2,
-                0x52b68a, 0x730940, 0x72fa48,
+                0x52b68a, 0x72fa48,
             ],
         ),
         (
@@ -473,7 +472,7 @@ mod tests {
                 0x52b370, 0x45d580, 0x45d900, 0x4550c0, 0x454d10, 0x560a0, 0xa6140, 0x5f5f0,
                 0x5a170, 0x45c220, 0x45e610, 0x45a8a0, 0x24830, 0x24670, 0x4548c0, 0x343430,
                 0x3431d0, 0x344e90, 0x3435c0, 0x1183f0, 0xd75d0, 0x45b3bd, 0x45d782, 0x459e82,
-                0x52b71a, 0x7309d0, 0x72fac8,
+                0x52b71a, 0x72fac8,
             ],
         ),
     ];
@@ -519,6 +518,26 @@ mod tests {
         ]
     };
 
+    /// Stands in for Core's catalog: answers each catalog name with the rva
+    /// the build's table holds for it.
+    fn table_catalog<'a>(
+        logic: &'a [usize; COUNT],
+        game: &'a [usize; GAME_COUNT],
+    ) -> impl Fn(&CStr, u32, &CStr) -> Result<usize, String> + 'a {
+        move |name, _, module| {
+            let (sites, rvas): (&[Site], &[usize]) = if module == c"logic.dll" {
+                (&LOGIC, logic)
+            } else {
+                (&GAME, game)
+            };
+            sites
+                .iter()
+                .position(|site| matches!(site, Site::Catalog(n, _) if *n == name))
+                .map(|index| rvas[index])
+                .ok_or_else(|| format!("{name:?} is not in the catalog"))
+        }
+    }
+
     fn modules(build: &str) -> Option<(Mapped, Mapped)> {
         Some((
             reference(build, "logic.dll")?,
@@ -537,8 +556,13 @@ mod tests {
             let Some((logic_dll, game_dll)) = modules(build) else {
                 continue;
             };
-            let resolved = sites(&Image::mapped(&logic_dll), &Image::mapped(&game_dll))
-                .unwrap_or_else(|e| panic!("{build}: {e}"));
+            let catalog = table_catalog(logic, game);
+            let resolved = sites(
+                &Image::mapped(&logic_dll),
+                &Image::mapped(&game_dll),
+                &catalog,
+            )
+            .unwrap_or_else(|e| panic!("{build}: {e}"));
             assert_eq!(resolved.logic, *logic, "{build} logic.dll");
             assert_eq!(resolved.game, *game, "{build} game.dll");
             assert_eq!(resolved.offsets, *offsets, "{build} offsets");
@@ -551,7 +575,8 @@ mod tests {
             return;
         };
         let (logic, game) = (Image::mapped(&logic_dll), Image::mapped(&game_dll));
-        let resolved = sites(&logic, &game).unwrap();
+        let catalog = table_catalog(&LOGIC_TABLE[0].1, &GAME_TABLE[0].1);
+        let resolved = sites(&logic, &game, &catalog).unwrap();
         for (index, _) in LOGIC_ENTRIES {
             let mut changed = logic.image.to_vec();
             changed[resolved.logic[index] + 4] ^= 1;
@@ -559,16 +584,29 @@ mod tests {
                 image: &changed,
                 base: logic.base,
             };
-            assert!(sites(&image, &game).is_err(), "{}", LOGIC[index].name);
+            assert!(
+                sites(&image, &game, &catalog).is_err(),
+                "{}",
+                LOGIC[index].name()
+            );
         }
+        // Core refuses a changed catalog entry before regroup sees its rva,
+        // so only the entries regroup finds itself are changed here.
         for (index, _) in GAME_ENTRIES {
+            if matches!(GAME[index], Site::Catalog(..)) {
+                continue;
+            }
             let mut changed = game.image.to_vec();
             changed[resolved.game[index] + 4] ^= 1;
             let image = Image {
                 image: &changed,
                 base: game.base,
             };
-            assert!(sites(&logic, &image).is_err(), "{}", GAME[index].name);
+            assert!(
+                sites(&logic, &image, &catalog).is_err(),
+                "{}",
+                GAME[index].name()
+            );
         }
         // A call site that calls elsewhere is refused even though its
         // surroundings still match.
@@ -578,6 +616,6 @@ mod tests {
             image: &changed,
             base: logic.base,
         };
-        assert!(sites(&image, &game).is_err());
+        assert!(sites(&image, &game, &catalog).is_err());
     }
 }

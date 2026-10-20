@@ -20,6 +20,7 @@
 use crate::plan::{self, Kind, Plan, Write};
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 
 /// `fn_194c50` from its start through the call after the discarded loop: the
 /// casters' merge, the loop over `view+0x330` into `rbp-0x79`, and the
@@ -143,14 +144,14 @@ pub fn plan(api: &Api, setting: &str) -> Result<Plan, String> {
     })
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     if setting == "engine" {
-        return;
+        return Feature::Off;
     }
     let result = plan(api, setting).and_then(|plan| {
         plan::apply(api, &plan).map_err(|_| "it could not be patched".to_string())
     });
-    match result {
+    match &result {
         Ok(()) => super::say(
             api,
             LOG_INFO,
@@ -162,6 +163,7 @@ pub fn install(api: &Api, setting: &str) {
             &format!("shadow fit: {e}; the game's own is used"),
         ),
     }
+    result.into()
 }
 
 #[cfg(test)]
@@ -236,10 +238,10 @@ mod tests {
     fn world2() -> Option<(Fit, *mut u8)> {
         let dir = std::env::var_os("DEFIANCE_GAME_DIR")?;
         let path = std::path::Path::new(&dir).join("bin").join("world2.dll");
-        let image = defiance_core::pe::map_file(&path).ok()?;
+        let image = defiance_sites::pe::map_file(&path).ok()?;
         let find = |text: &str| -> Option<usize> {
-            let pattern = defiance_core::pattern::parse(text).ok()?;
-            let hits = defiance_core::scan::scan(&image, &pattern);
+            let pattern = defiance_sites::pattern::parse(text).ok()?;
+            let hits = defiance_sites::scan::scan(&image, &pattern);
             (hits.len() == 1).then(|| hits[0])
         };
         let (fit, boxed) = (find(FIT_PATTERN)?, find(BOX_PATTERN)?);
@@ -269,6 +271,8 @@ mod tests {
         }
     }
 
+    // Fixture pointers are handed to native code and must remain stable.
+    #[allow(clippy::vec_box)]
     fn objects(rng: &mut Rng, n: usize, vtable: &[usize; 5]) -> Vec<Box<Object>> {
         (0..n)
             .map(|_| {
@@ -277,7 +281,7 @@ mod tests {
                 Box::new(Object {
                     vtable,
                     bounds: Bounds {
-                        empty: (rng.next() % 9 == 0) as u8,
+                        empty: rng.next().is_multiple_of(9) as u8,
                         min: core::array::from_fn(|i| c[i] - e[i]),
                         max: core::array::from_fn(|i| c[i] + e[i]),
                     },

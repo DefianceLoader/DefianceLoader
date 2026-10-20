@@ -16,12 +16,22 @@ use super::config::builtin::{self, Builtin};
 use super::config::schema::{Restart, SettingDecl, ValueType};
 use super::json::{self, Value};
 use defiance_api::ABI_VERSION;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The manifest schema this loader understands. Independent of the plugin ABI
 /// and the config schema.
 pub const SCHEMA: u32 = 1;
+
+/// The setting types a manifest may declare.
+pub const SETTING_TYPES: [&str; 5] = ["bool", "int", "number", "choice", "text"];
+
+/// The longest DLL basename, in bytes.
+pub const DLL_MAX_LEN: usize = 128;
+
+/// Where the published JSON Schema for manifests lives.
+pub const SCHEMA_URL: &str =
+    "https://raw.githubusercontent.com/DefianceLoader/DefianceLoader/main/schema/plugin.schema.json";
 
 /// A parsed, validated manifest.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,7 +58,7 @@ pub struct Manifest {
     pub patch_contract: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ManifestSetting {
     pub key: String,
     pub ty: String,
@@ -59,6 +69,10 @@ pub struct ManifestSetting {
     /// among them. Empty for other types, and for a `choice` that lists none
     /// (any text is then accepted).
     pub choices: Vec<String>,
+    /// `min` and `max`: the inclusive bounds of an `int` or `number` setting,
+    /// the default within them. `None` leaves that side open.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -144,7 +158,7 @@ pub fn sidecar_name(dll: &str) -> String {
 /// Whether a string is a bare DLL basename: no directory, no traversal.
 pub fn safe_dll(dll: &str) -> bool {
     !dll.is_empty()
-        && dll.len() <= 128
+        && dll.len() <= DLL_MAX_LEN
         && dll.to_ascii_lowercase().ends_with(".dll")
         && !dll.contains(['/', '\\'])
         && !dll.contains("..")
@@ -174,7 +188,7 @@ fn json_object(entries: &[(String, Value)]) -> std::collections::BTreeMap<String
 pub fn parse(text: &str, expected_dll: &str) -> Result<Manifest, String> {
     let entries = json::parse_object(text)?;
     // Duplicate keys are a hard error: a manifest must not hide one value.
-    for key in duplicate_keys(&entries) {
+    if let Some(key) = duplicate_keys(&entries).into_iter().next() {
         return Err(format!("duplicate key `{key}`"));
     }
     let map = json_object(&entries);
@@ -338,7 +352,7 @@ fn parse_setting(value: &Value) -> Result<ManifestSetting, String> {
         return Err("a setting `key` must not be empty".into());
     }
     let ty = string_field(&entries, "type")?;
-    if !matches!(ty.as_str(), "bool" | "int" | "number" | "choice" | "text") {
+    if !SETTING_TYPES.contains(&ty.as_str()) {
         return Err(format!("setting `{key}` has unknown type `{ty}`"));
     }
     let default = string_field(&entries, "default")?;
@@ -380,6 +394,24 @@ fn parse_setting(value: &Value) -> Result<ManifestSetting, String> {
             ))
         }
     };
+    let min = parse_bound(&entries, &key, &ty, "min")?;
+    let max = parse_bound(&entries, &key, &ty, "max")?;
+    if let (Some(min), Some(max)) = (min, max) {
+        if min > max {
+            return Err(format!("setting `{key}` has `min` above `max`"));
+        }
+    }
+    if min.is_some() || max.is_some() {
+        let value: f64 = default
+            .trim()
+            .parse()
+            .map_err(|_| format!("setting `{key}` default `{default}` is not a number"))?;
+        if min.is_some_and(|min| value < min) || max.is_some_and(|max| value > max) {
+            return Err(format!(
+                "setting `{key}` default `{default}` is outside its `min`/`max`"
+            ));
+        }
+    }
     Ok(ManifestSetting {
         key,
         ty,
@@ -387,7 +419,34 @@ fn parse_setting(value: &Value) -> Result<ManifestSetting, String> {
         description,
         sensitive,
         choices,
+        min,
+        max,
     })
+}
+
+/// The optional bound `name` (`min` or `max`) of setting `key`: a number, a
+/// whole one for an `int`, and allowed only on `int` and `number` settings.
+fn parse_bound(
+    entries: &[(String, Value)],
+    key: &str,
+    ty: &str,
+    name: &str,
+) -> Result<Option<f64>, String> {
+    match json_object(entries).get(name) {
+        None => Ok(None),
+        Some(Value::Number(bound)) if ty == "number" => Ok(Some(*bound)),
+        Some(Value::Number(bound)) if ty == "int" && bound.fract() == 0.0 => Ok(Some(*bound)),
+        Some(Value::Number(_)) if ty == "int" => {
+            Err(format!("setting `{key}` `{name}` must be a whole number"))
+        }
+        Some(Value::Number(_)) => Err(format!(
+            "setting `{key}` has `{name}` but is not an int or number"
+        )),
+        Some(other) => Err(format!(
+            "setting `{key}` `{name}` must be a number, not {}",
+            json::kind(other)
+        )),
+    }
 }
 
 /// The core declaration for a manifest setting. A `choice` with `choices` is
@@ -398,12 +457,12 @@ pub fn leak_decl(setting: &ManifestSetting) -> SettingDecl {
     let ty = match setting.ty.as_str() {
         "bool" => ValueType::Bool,
         "int" => ValueType::Integer {
-            min: i64::MIN,
-            max: i64::MAX,
+            min: setting.min.map_or(i64::MIN, |min| min as i64),
+            max: setting.max.map_or(i64::MAX, |max| max as i64),
         },
         "number" => ValueType::Number {
-            min: f64::MIN,
-            max: f64::MAX,
+            min: setting.min.unwrap_or(f64::MIN),
+            max: setting.max.unwrap_or(f64::MAX),
         },
         "choice" if !setting.choices.is_empty() => {
             let choices: Vec<&'static str> = setting.choices.iter().map(|c| leak(c)).collect();
@@ -472,6 +531,285 @@ pub fn builtin_manifests() -> Vec<(String, String)> {
         .iter()
         .map(|builtin| (builtin.dll.to_string(), render_builtin(builtin)))
         .collect()
+}
+
+/// The JSON Schema (draft 2020-12) for sidecar manifests, for editors and
+/// external tooling. It is built from the constants [`parse`] uses, and it is
+/// stricter than [`parse`] in one way: it rejects unknown keys, so a misspelt
+/// optional key shows up in the editor instead of silently taking its default.
+/// Rules the schema cannot express (no duplicate setting keys, a choice
+/// default among its choices, no self-dependency) stay with [`parse`].
+pub fn json_schema() -> String {
+    fn s(text: &str) -> Value {
+        Value::String(text.into())
+    }
+    /// A rule that a setting whose `type` is not one of `types` has none of
+    /// the keys `keys`.
+    fn only_for_types(types: &[&str], keys: &[&str]) -> Value {
+        let absent = keys
+            .iter()
+            .map(|key| obj(vec![("not", obj(vec![("required", strings(&[key]))]))]))
+            .collect();
+        obj(vec![
+            (
+                "if",
+                obj(vec![(
+                    "not",
+                    obj(vec![(
+                        "properties",
+                        obj(vec![("type", obj(vec![("enum", strings(types))]))]),
+                    )]),
+                )]),
+            ),
+            ("then", obj(vec![("allOf", Value::Array(absent))])),
+        ])
+    }
+    fn obj(entries: Vec<(&str, Value)>) -> Value {
+        Value::Object(entries.into_iter().map(|(k, v)| (k.into(), v)).collect())
+    }
+    fn strings(items: &[&str]) -> Value {
+        Value::Array(items.iter().map(|item| s(item)).collect())
+    }
+    fn typed(ty: &str, description: &str) -> Value {
+        obj(vec![("type", s(ty)), ("description", s(description))])
+    }
+    let version_pattern = "^[0-9]+(\\.[0-9]+){0,2}$";
+    let version = obj(vec![
+        ("type", s("string")),
+        ("pattern", s(version_pattern)),
+        (
+            "description",
+            s("A version: one to three dot-separated whole numbers, such as `1.2.0`."),
+        ),
+    ]);
+    let bound = |which: &str| {
+        obj(vec![
+            ("type", strings(&["string", "null"])),
+            ("pattern", s(version_pattern)),
+            ("description", s(which)),
+        ])
+    };
+    let setting = obj(vec![
+        ("type", s("object")),
+        ("required", strings(&["key", "type", "default", "description"])),
+        ("additionalProperties", Value::Bool(false)),
+        (
+            "properties",
+            obj(vec![
+                (
+                    "key",
+                    obj(vec![
+                        ("type", s("string")),
+                        ("minLength", Value::Number(1.0)),
+                        (
+                            "description",
+                            s("The setting's key in the plugin ID's section of settings.ini. Unique, ignoring case."),
+                        ),
+                    ]),
+                ),
+                (
+                    "type",
+                    obj(vec![
+                        ("enum", strings(&SETTING_TYPES)),
+                        ("description", s("The value type the config editor offers.")),
+                    ]),
+                ),
+                (
+                    "default",
+                    typed("string", "The default value, written as it would appear in the config file."),
+                ),
+                ("description", typed("string", "Shown beside the setting in the config editor.")),
+                (
+                    "sensitive",
+                    typed("boolean", "Hide the value in reports and logs. Absent means false."),
+                ),
+                (
+                    "choices",
+                    obj(vec![
+                        ("type", s("array")),
+                        ("items", obj(vec![("type", s("string"))])),
+                        (
+                            "description",
+                            s("The allowed values of a `choice` setting; must include the default."),
+                        ),
+                    ]),
+                ),
+                (
+                    "min",
+                    typed("number", "The lowest value of an `int` or `number` setting, inclusive; whole for an `int`."),
+                ),
+                (
+                    "max",
+                    typed("number", "The highest value of an `int` or `number` setting, inclusive; whole for an `int`."),
+                ),
+            ]),
+        ),
+        (
+            "allOf",
+            Value::Array(vec![
+                only_for_types(&["choice"], &["choices"]),
+                only_for_types(&["int", "number"], &["min", "max"]),
+            ]),
+        ),
+    ]);
+    let dependency = obj(vec![
+        ("type", s("object")),
+        ("required", strings(&["id"])),
+        ("additionalProperties", Value::Bool(false)),
+        (
+            "properties",
+            obj(vec![
+                (
+                    "id",
+                    obj(vec![
+                        ("type", s("string")),
+                        ("minLength", Value::Number(1.0)),
+                        ("description", s("The ID of the plugin this one needs.")),
+                    ]),
+                ),
+                (
+                    "min",
+                    bound("The lowest supported version, inclusive. Null or absent means any."),
+                ),
+                (
+                    "max",
+                    bound("The highest supported version, inclusive. Null or absent means any."),
+                ),
+            ]),
+        ),
+    ]);
+    let group_pattern = format!(
+        "^(?!\\.)(?!.*\\.\\.)(?!.*\\.$)[A-Za-z0-9_.-]{{1,{}}}$",
+        builtin::GROUP_MAX_LEN
+    );
+    // `.dll` takes four of the basename's bytes.
+    let dll_pattern = format!(
+        "^(?!.*\\.\\.)[^/\\\\:]{{1,{}}}\\.[Dd][Ll][Ll]$",
+        DLL_MAX_LEN - 4
+    );
+    let document = obj(vec![
+        ("$schema", s("https://json-schema.org/draft/2020-12/schema")),
+        ("$id", s(SCHEMA_URL)),
+        ("title", s("DefianceLoader plugin manifest")),
+        (
+            "description",
+            s("The sidecar manifest `<dll-stem>.plugin.json` beside a plugin DLL. Generated by `mise run manifest-schema`; do not hand edit."),
+        ),
+        ("type", s("object")),
+        ("required", strings(&["schema", "id", "dll", "version", "abi", "group"])),
+        ("additionalProperties", Value::Bool(false)),
+        (
+            "properties",
+            obj(vec![
+                ("$schema", typed("string", "This schema's location, for editors.")),
+                (
+                    "schema",
+                    obj(vec![
+                        ("type", s("integer")),
+                        ("minimum", Value::Number(1.0)),
+                        ("maximum", Value::Number(SCHEMA as f64)),
+                        ("description", s("The manifest format version.")),
+                    ]),
+                ),
+                (
+                    "id",
+                    obj(vec![
+                        ("type", s("string")),
+                        ("minLength", Value::Number(1.0)),
+                        (
+                            "description",
+                            s("The stable plugin ID, namespaced by author: `author.plugin`."),
+                        ),
+                    ]),
+                ),
+                (
+                    "dll",
+                    obj(vec![
+                        ("type", s("string")),
+                        ("pattern", s(&dll_pattern)),
+                        (
+                            "description",
+                            s("The plugin DLL's basename. Must match the DLL beside the manifest, ignoring case."),
+                        ),
+                    ]),
+                ),
+                ("version", version.clone()),
+                (
+                    "abi",
+                    obj(vec![
+                        ("type", s("integer")),
+                        ("minimum", Value::Number(1.0)),
+                        (
+                            "description",
+                            s(&format!(
+                                "The plugin ABI the DLL was built for (`DEFIANCE_ABI_VERSION`). The current ABI is {ABI_VERSION}."
+                            )),
+                        ),
+                    ]),
+                ),
+                (
+                    "group",
+                    obj(vec![
+                        ("type", s("string")),
+                        ("pattern", s(&group_pattern)),
+                        (
+                            "description",
+                            s("Legacy config file stem, retained for migration and compatibility. Current settings use the plugin ID as a section in settings.ini."),
+                        ),
+                    ]),
+                ),
+                (
+                    "settings",
+                    obj(vec![
+                        ("type", s("array")),
+                        ("items", setting),
+                        ("description", s("The settings the config editor shows for this plugin.")),
+                    ]),
+                ),
+                (
+                    "depends",
+                    obj(vec![
+                        ("type", s("array")),
+                        ("items", dependency),
+                        (
+                            "description",
+                            s("Plugins that must be active, with supported version ranges."),
+                        ),
+                    ]),
+                ),
+                (
+                    "conflicts",
+                    obj(vec![
+                        ("type", s("array")),
+                        ("items", obj(vec![("type", s("string"))])),
+                        ("description", s("IDs of plugins that cannot be active with this one.")),
+                    ]),
+                ),
+                (
+                    "multiplayer_safe",
+                    typed(
+                        "boolean",
+                        "The plugin changes nothing another player's game would need to match. Absent means false: an active plugin without it blocks multiplayer.",
+                    ),
+                ),
+                (
+                    "hot_reload",
+                    typed(
+                        "boolean",
+                        "The plugin may be unloaded and loaded again while the game runs (development reloads). Absent means true; a plugin that changes the game only at startup declares false.",
+                    ),
+                ),
+                (
+                    "patch_contract",
+                    typed(
+                        "boolean",
+                        "A successful init must match the plugin's optional v1 expected-write export. Absent means false.",
+                    ),
+                ),
+            ]),
+        ),
+    ]);
+    json::render(&document)
 }
 
 /// Whether a packaged built-in's version is in the release series the loader
@@ -672,6 +1010,38 @@ pub fn catalog(dir: &Path) -> Catalog {
     Catalog { entries, warnings }
 }
 
+/// Scan each of `dirs` in order (the plugins folder, then
+/// [`crate::config::Paths::extra_plugin_dirs`]) and merge the results. A plugin
+/// whose id (compared without case) an earlier folder already supplied is
+/// refused: it is left out of the catalog, so it neither loads nor blocks the
+/// first copy, and a warning names both files. Duplicates within one folder
+/// stay in the catalog, where planning blocks every copy, as it always has.
+pub fn catalog_dirs(dirs: &[PathBuf]) -> Catalog {
+    let mut merged = Catalog::default();
+    for dir in dirs {
+        let scanned = catalog(dir);
+        let earlier: BTreeMap<String, PathBuf> = merged
+            .entries
+            .iter()
+            .map(|entry| (entry.id().to_ascii_lowercase(), entry.path.clone()))
+            .collect();
+        for entry in scanned.entries {
+            match earlier.get(&entry.id().to_ascii_lowercase()) {
+                Some(first) => merged.warnings.push(format!(
+                    "duplicate plugin id `{}`: {} is refused; {} is used (it was found \
+                     first). Remove one copy.",
+                    entry.id(),
+                    entry.path.display(),
+                    first.display()
+                )),
+                None => merged.entries.push(entry),
+            }
+        }
+        merged.warnings.extend(scanned.warnings);
+    }
+    merged
+}
+
 /// The committed manifests of the feature plugins shipped with the loader, as
 /// `(dll basename, manifest JSON)`, for tests that plan or reload them.
 #[cfg(any(test, feature = "test-host"))]
@@ -739,6 +1109,167 @@ pub(crate) fn feature_manifest(dll: &str) -> Option<Manifest> {
 mod tests {
     use super::*;
     use crate::config::builtin::BUILTINS;
+
+    fn repo_root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    /// Every committed `*.plugin.json` under `plugins/` and `examples/`.
+    fn committed_manifests() -> Vec<PathBuf> {
+        fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if path.is_dir() {
+                    if name != "target" && !name.starts_with('.') {
+                        walk(&path, found);
+                    }
+                } else if name.ends_with(".plugin.json") {
+                    found.push(path);
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(&repo_root().join("plugins"), &mut found);
+        walk(&repo_root().join("examples"), &mut found);
+        found.sort();
+        found
+    }
+
+    fn object_keys(value: &Value) -> Vec<String> {
+        match value {
+            Value::Object(entries) => entries.iter().map(|(k, _)| k.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
+        let Value::Object(entries) = value else {
+            panic!("not an object looking up `{key}`");
+        };
+        &entries
+            .iter()
+            .find(|(k, _)| k == key)
+            .unwrap_or_else(|| panic!("no `{key}`"))
+            .1
+    }
+
+    fn string_list(value: &Value) -> Vec<String> {
+        let Value::Array(items) = value else {
+            panic!("not an array");
+        };
+        items
+            .iter()
+            .map(|item| match item {
+                Value::String(text) => text.clone(),
+                other => panic!("not a string: {}", json::kind(other)),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn committed_json_schema_is_generated() {
+        let path = repo_root().join("schema/plugin.schema.json");
+        let committed = std::fs::read_to_string(&path).unwrap_or_default();
+        assert!(
+            committed == json_schema(),
+            "{} is stale: run `mise run manifest-schema`",
+            path.display()
+        );
+    }
+
+    /// The schema and the parser agree on every committed manifest: each one
+    /// the parser accepts uses only keys the schema declares and has every key
+    /// the schema requires. The schema's patterns are checked by editors, not
+    /// here; the constants they are built from are shared with [`parse`].
+    #[test]
+    fn json_schema_agrees_with_committed_manifests() {
+        let schema = json::parse_object(&json_schema()).unwrap();
+        let schema = Value::Object(schema);
+        let top = field(&schema, "properties");
+        let top_keys = object_keys(top);
+        let top_required = string_list(field(&schema, "required"));
+        let setting = field(field(top, "settings"), "items");
+        let setting_keys = object_keys(field(setting, "properties"));
+        let setting_required = string_list(field(setting, "required"));
+        let dependency = field(field(top, "depends"), "items");
+        let dependency_keys = object_keys(field(dependency, "properties"));
+        let types = string_list(field(field(field(setting, "properties"), "type"), "enum"));
+        assert_eq!(types, SETTING_TYPES);
+
+        let manifests = committed_manifests();
+        assert!(manifests.len() > 10, "found only {manifests:?}");
+        for path in manifests {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let dll = format!(
+                "{}.dll",
+                path.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .trim_end_matches(".plugin.json")
+            );
+            parse(&text, &dll).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let document = Value::Object(json::parse_object(&text).unwrap());
+            let keys = object_keys(&document);
+            for key in &keys {
+                assert!(
+                    top_keys.contains(key),
+                    "{}: `{key}` not in schema",
+                    path.display()
+                );
+            }
+            for key in &top_required {
+                assert!(keys.contains(key), "{}: missing `{key}`", path.display());
+            }
+            let Value::Object(entries) = &document else {
+                unreachable!()
+            };
+            for (key, value) in entries {
+                let (allowed, required): (&[String], &[String]) = match key.as_str() {
+                    "settings" => (&setting_keys, &setting_required),
+                    "depends" => (&dependency_keys, &["id".to_string()]),
+                    _ => continue,
+                };
+                let Value::Array(items) = value else { continue };
+                for item in items {
+                    let item_keys = object_keys(item);
+                    for k in &item_keys {
+                        assert!(
+                            allowed.contains(k),
+                            "{}: {key} `{k}` not in schema",
+                            path.display()
+                        );
+                    }
+                    for k in required {
+                        assert!(
+                            item_keys.contains(k),
+                            "{}: {key} missing `{k}`",
+                            path.display()
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn json_schema_patterns_match_the_parser_limits() {
+        let schema = json_schema();
+        assert!(schema.contains(&format!("{{1,{}}}", builtin::GROUP_MAX_LEN)));
+        assert!(schema.contains(&format!("{{1,{}}}", DLL_MAX_LEN - 4)));
+        assert!(schema.contains(&format!("\"maximum\": {SCHEMA}")));
+        for group in ["a", "author.plugin", "a-b_c"] {
+            assert!(builtin::safe_group(group), "{group}");
+        }
+        assert!(!builtin::safe_group(
+            &"a".repeat(builtin::GROUP_MAX_LEN + 1)
+        ));
+        assert!(safe_dll(&format!("{}.dll", "a".repeat(DLL_MAX_LEN - 4))));
+        assert!(!safe_dll(&format!("{}.dll", "a".repeat(DLL_MAX_LEN - 3))));
+    }
 
     /// A hand-written manifest with the real ABI, so a version bump cannot make
     /// a rejection test pass for an accidental ABI mismatch.
@@ -906,9 +1437,13 @@ mod tests {
             let manifest = parse(text, dll).unwrap_or_else(|e| panic!("{dll}: {e}"));
             assert_eq!(manifest.abi, ABI_VERSION);
             if index != 0 {
-                assert_eq!(manifest.depends.len(), 1);
-                assert_eq!(manifest.depends[0].id, movement.id);
-                assert!(satisfies(movement.version, &manifest.depends[0]));
+                let on_movement: Vec<_> = manifest
+                    .depends
+                    .iter()
+                    .filter(|d| d.id == movement.id)
+                    .collect();
+                assert_eq!(on_movement.len(), 1, "{dll}");
+                assert!(satisfies(movement.version, on_movement[0]), "{dll}");
             }
         }
     }
@@ -934,7 +1469,9 @@ mod tests {
             assert!(manifest.patch_contract);
             assert!(!manifest.hot_reload);
             assert!(!manifest.multiplayer_safe);
-            assert!(manifest.depends.is_empty());
+            // Both reach Core's sites service.
+            let depends: Vec<&str> = manifest.depends.iter().map(|d| d.id.as_str()).collect();
+            assert_eq!(depends, ["defiance.core"]);
             let peer = if language == "rust" { "cpp" } else { "rust" };
             assert_eq!(
                 manifest.conflicts,
@@ -1003,6 +1540,58 @@ mod tests {
         assert!(!satisfies(Version::parse("1.0.1").unwrap(), &dependency));
     }
 
+    fn parse_setting_json(setting: &str) -> Result<Manifest, String> {
+        let json = format!(
+            r#"{{"schema":1,"id":"x","dll":"x.dll","version":"1.0.0","abi":5,"group":"g","settings":[{setting}]}}"#
+        );
+        parse(&with_host_abi(&json), "x.dll")
+    }
+
+    #[test]
+    fn setting_bounds_reach_the_declaration() {
+        let manifest = parse_setting_json(
+            r#"{"key":"n","type":"int","default":"4","min":3,"max":42,"description":"d"}"#,
+        )
+        .unwrap();
+        let decl = leak_decl(&manifest.settings[0]);
+        assert!(matches!(decl.ty, ValueType::Integer { min: 3, max: 42 }));
+        let manifest = parse_setting_json(
+            r#"{"key":"f","type":"number","default":"0.5","min":0,"description":"d"}"#,
+        )
+        .unwrap();
+        let decl = leak_decl(&manifest.settings[0]);
+        assert!(matches!(decl.ty, ValueType::Number { min, max } if min == 0.0 && max == f64::MAX));
+    }
+
+    #[test]
+    fn bad_setting_bounds_are_refused() {
+        for (setting, error) in [
+            (
+                r#"{"key":"n","type":"int","default":"1","min":0.5,"description":"d"}"#,
+                "whole number",
+            ),
+            (
+                r#"{"key":"n","type":"text","default":"1","min":0,"description":"d"}"#,
+                "not an int or number",
+            ),
+            (
+                r#"{"key":"n","type":"int","default":"1","min":"0","description":"d"}"#,
+                "must be a number",
+            ),
+            (
+                r#"{"key":"n","type":"int","default":"1","min":5,"max":2,"description":"d"}"#,
+                "above `max`",
+            ),
+            (
+                r#"{"key":"n","type":"int","default":"9","max":2,"description":"d"}"#,
+                "outside",
+            ),
+        ] {
+            let err = parse_setting_json(setting).unwrap_err();
+            assert!(err.contains(error), "{setting}: {err}");
+        }
+    }
+
     #[test]
     fn a_self_dependency_is_refused() {
         let json = r#"{"schema":1,"id":"x","dll":"x.dll","version":"1.0.0","abi":5,"group":"g","depends":[{"id":"x"}]}"#;
@@ -1015,5 +1604,43 @@ mod tests {
     fn a_mismatched_dll_is_refused() {
         let json = render_builtin(&BUILTINS[0]);
         assert!(parse(&json, "other.dll").is_err());
+    }
+
+    #[test]
+    fn a_later_folders_duplicate_id_is_refused_and_the_first_copy_kept() {
+        let base = std::env::temp_dir().join(format!(
+            "defiance-catalog-dirs-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let (first, second) = (base.join("plugins"), base.join("dev"));
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(first.join("Shared.dll"), b"fixture").unwrap();
+        std::fs::write(second.join("shared.dll"), b"fixture").unwrap();
+        std::fs::write(second.join("only_dev.dll"), b"fixture").unwrap();
+
+        let catalog = catalog_dirs(&[first.clone(), second.clone()]);
+        let found: Vec<(String, PathBuf)> = catalog
+            .entries
+            .iter()
+            .map(|entry| (entry.id().to_ascii_lowercase(), entry.path.clone()))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                ("shared".to_string(), first.join("Shared.dll")),
+                ("only_dev".to_string(), second.join("only_dev.dll")),
+            ]
+        );
+        let refusal = catalog
+            .warnings
+            .iter()
+            .find(|w| w.starts_with("duplicate plugin id `shared`"))
+            .unwrap_or_else(|| panic!("no duplicate warning: {:?}", catalog.warnings));
+        assert!(refusal.contains(&second.join("shared.dll").display().to_string()));
+        assert!(refusal.contains(&first.join("Shared.dll").display().to_string()));
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

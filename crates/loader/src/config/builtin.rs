@@ -59,6 +59,8 @@ pub const NOT_MULTIPLAYER_SAFE: &[&str] = &[
     "defiance.regroup",
     "defiance.selection",
     "defiance.squad-management-scroll",
+    "defiance.supply-radius",
+    "defiance.table-merge",
     "defiance.unit-inspection",
     "defiance.vehicle-arrival",
     "defiance.vehicle-special-fire",
@@ -68,7 +70,7 @@ pub const NOT_MULTIPLAYER_SAFE: &[&str] = &[
 pub const BUILTINS: &[Builtin] = &[Builtin {
     id: CORE_ID,
     dll: "defiance_plugin_core.dll",
-    version: "0.8.1",
+    version: "0.9.0",
     group: "core",
     patch_contract: true,
 }];
@@ -112,12 +114,15 @@ pub fn performance_settings() -> &'static [SettingDecl] {
     })
 }
 
+/// The longest config group name, in bytes.
+pub const GROUP_MAX_LEN: usize = 64;
+
 /// A group name is a safe filename stem: no separators, no parent traversal,
 /// no absolute path. A namespaced third-party name (`author.plugin`) is
 /// allowed, but not a leading, trailing or doubled dot.
 pub fn safe_group(name: &str) -> bool {
     !name.is_empty()
-        && name.len() <= 64
+        && name.len() <= GROUP_MAX_LEN
         && !name.starts_with('.')
         && !name.ends_with('.')
         && !name.contains("..")
@@ -126,7 +131,7 @@ pub fn safe_group(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
 }
 
-/// Loader-owned settings, in `[loader]` of `core.ini`. Their legacy
+/// Loader-owned settings, in `[loader]` of `settings.ini`. Their legacy
 /// unsectioned bootstrap keys are read as a fallback.
 pub const LOADER_SECTION: &str = "loader";
 pub const LOADER_SETTINGS: &[SettingDecl] = &[
@@ -141,8 +146,8 @@ pub const LOADER_SETTINGS: &[SettingDecl] = &[
     SettingDecl {
         key: "allow_unknown_build",
         ty: ValueType::Bool,
-        default: "false",
-        description: "Allow Core to attempt loading gameplay changes on an unrecognized game version. Leave false for normal play; true does not guarantee compatibility or bypass every plugin's version checks. Restart required.",
+        default: "true",
+        description: "Let Core load gameplay changes on a game version it does not recognize, patching what it finds by signature and refusing, plugin by plugin, what it cannot. Online play is not guarded there, so plugins that are not multiplayer-safe stay off. Set false to load no gameplay changes on an unrecognized version. Restart required.",
         restart: Restart::Startup,
     sensitive: false,
     },
@@ -150,7 +155,15 @@ pub const LOADER_SETTINGS: &[SettingDecl] = &[
         key: "hot_reload",
         ty: ValueType::Bool,
         default: "false",
-        description: "For plugin development: when a plugin's DLL in the plugins folder is replaced while the game runs, unload the old one and load the new one, as soon as no mission is loaded. Leave false for normal play. Restart required.",
+        description: "For plugin development: when a plugin's DLL in the plugins folder, or in a folder listed in extra_plugin_dirs, is replaced, added or removed while the game runs, unload the old one and load the new one, as soon as no mission is loaded. Leave false for normal play. Restart required.",
+        restart: Restart::Startup,
+        sensitive: false,
+    },
+    SettingDecl {
+        key: "extra_plugin_dirs",
+        ty: ValueType::Text,
+        default: "",
+        description: "For plugin development: more folders to load plugins from, besides the plugins folder, such as your plugin's build output. Give absolute paths separated by |, e.g. D:/dev/my-plugin/target/release. They are scanned like the plugins folder, after it and in the order listed, with the same manifest and compatibility checks, and hot_reload watches them too. A plugin whose id was already found is refused, and the log names both copies. Restart required.",
         restart: Restart::Startup,
         sensitive: false,
     },
@@ -158,13 +171,13 @@ pub const LOADER_SETTINGS: &[SettingDecl] = &[
         key: "live_toggle",
         ty: ValueType::Bool,
         default: "false",
-        description: "Apply plugin config changes while the game runs: after changing a plugin's enabled setting, or any of its other settings, in its config file and saving, the plugin is unloaded, loaded, or loaded again with the new values at the main menu or as the next mission starts or save loads, instead of at the next restart. Plugins that only load at startup (Core, performance tuning, the expanded ammo menu, squad scrolling, unit inspection, vehicle arrival braking, primary weapon drops, moving grenades, the movement animation overlay) still need a restart; the log names each one that waits. Restart required to turn this on.",
+        description: "Apply plugin config changes while the game runs: after changing a plugin's enabled setting, or any of its other settings, in its config file and saving, the plugin is unloaded, loaded, or loaded again with the new values at the main menu or as the next mission starts or save loads, instead of at the next restart. Plugins that only load at startup (Core, performance tuning, the expanded ammo menu, squad scrolling, unit inspection, vehicle arrival braking, the table merge, primary weapon drops, moving grenades, the movement animation overlay) still need a restart; the log names each one that waits. Restart required to turn this on.",
         restart: Restart::Startup,
         sensitive: false,
     },
 ];
 
-/// Diagnostic call-stack tracing (crate::trace), in `[trace]` of `core.ini`.
+/// Diagnostic call-stack tracing (crate::trace), in `[trace]` of `settings.ini`.
 /// Off unless `sites` names an address; a bad value is reported, never fatal.
 pub const TRACE_SECTION: &str = "trace";
 pub const TRACE_SETTINGS: &[SettingDecl] = &[
@@ -224,7 +237,7 @@ pub const LOGGING_SETTINGS: &[SettingDecl] = &[
         key: "startup_view",
         ty: ValueType::Choice(&["graph", "tree"]),
         default: "graph",
-        description: "How the debug log draws every plugin and what it depends on at startup: graph draws each dependency as a line, like git log --graph; tree nests each plugin under one dependency and names the others. Only written at the debug level. Restart required.",
+        description: "How the log draws every plugin and what it depends on at startup: graph draws each dependency as a line, like git log --graph; tree nests each plugin under one dependency and names the others. Written at the debug level, or as errors when a plugin failed or was blocked. Restart required.",
         restart: Restart::Startup,
         sensitive: false,
     },

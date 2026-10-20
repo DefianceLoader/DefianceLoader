@@ -158,8 +158,14 @@ fn load_from(path: Option<PathBuf>) -> Settings {
         let (key, value) = (key.trim().to_ascii_lowercase(), value.trim());
         let understood = match key.as_str() {
             "mode" => match value.to_ascii_lowercase().as_str() {
-                "loader" => Some(settings.mode = Mode::Loader),
-                "patches" => Some(settings.mode = Mode::Patches),
+                "loader" => {
+                    settings.mode = Mode::Loader;
+                    Some(())
+                }
+                "patches" => {
+                    settings.mode = Mode::Patches;
+                    Some(())
+                }
                 _ => None,
             },
             "loader_dll" => {
@@ -167,17 +173,35 @@ fn load_from(path: Option<PathBuf>) -> Settings {
                 (!value.is_empty()).then(|| settings.loader_dll = PathBuf::from(value))
             }
             "builds" => match value.to_ascii_lowercase().as_str() {
-                "known" => Some(settings.builds = Scan::Default),
-                "scan" => Some(settings.builds = Scan::Unknown),
-                "force" => Some(settings.builds = Scan::Always),
+                "known" => {
+                    settings.builds = Scan::Default;
+                    Some(())
+                }
+                "scan" => {
+                    settings.builds = Scan::Unknown;
+                    Some(())
+                }
+                "force" => {
+                    settings.builds = Scan::Always;
+                    Some(())
+                }
                 _ => None,
             },
             "game" => flag(value).map(|on| settings.game = on),
             "wait" => value.parse().ok().map(|seconds| settings.wait = seconds),
             "pause" => match value.to_ascii_lowercase().as_str() {
-                "auto" => Some(settings.pause = Pause::Auto),
-                "always" => Some(settings.pause = Pause::Always),
-                "never" => Some(settings.pause = Pause::Never),
+                "auto" => {
+                    settings.pause = Pause::Auto;
+                    Some(())
+                }
+                "always" => {
+                    settings.pause = Pause::Always;
+                    Some(())
+                }
+                "never" => {
+                    settings.pause = Pause::Never;
+                    Some(())
+                }
                 _ => None,
             },
             _ => {

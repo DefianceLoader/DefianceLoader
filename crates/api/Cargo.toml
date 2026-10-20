@@ -1,8 +1,15 @@
 [package]
 name = "defiance-api"
-version = "0.1.1"
+version = "0.2.0"
 license = "MIT OR Apache-2.0"
 edition = "2021"
+description = "Plugin ABI for DefianceLoader, the Defiance mod loader: the Plugin descriptor and Api table, mirrored by include/defiance.h"
+repository = "https://github.com/DefianceLoader/DefianceLoader"
+documentation = "https://docs.rs/defiance-api"
+readme = "README.md"
+keywords = ["defiance", "modding", "plugin", "ffi", "abi"]
+categories = ["game-development", "external-ffi-bindings"]
+include = ["src/**", "include/defiance.h", "include/defiance_sites.h", "include/defiance.hpp", "README.md", "CHANGELOG.md"]
 
 [lib]
 crate-type = ["lib"]

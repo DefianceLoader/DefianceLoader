@@ -23,10 +23,11 @@
 //! before any is unloaded. Incomplete rollback stops plugin changes until a
 //! restart, and the failed copy keeps its multiplayer policy.
 //!
-//! The watcher also compares the plugins directory with what is loaded. A
+//! The watcher also compares the plugin folders (the plugins folder and
+//! `extra_plugin_dirs`) with what is loaded. A
 //! plugin that appears (it was not there at startup, or was removed since) is
 //! added ([`add`]): its settings come from a fresh read of the configuration
-//! (`config::refresh_later`, which writes its defaults into its group file as
+//! (`config::refresh_later`, which writes its defaults into `settings.ini` as
 //! startup would), and it loads if enabled, with its dependencies loaded, and
 //! allowed to load while the game runs. A feature plugin shipped with the
 //! loader is an ordinary plugin here: its Core dependency is declared in its
@@ -229,7 +230,7 @@ fn reload_group(
     };
 
     // Plan current plugin files against the configuration supplied for this reload.
-    let fresh = crate::manifest::catalog(&config.paths.plugin_dir);
+    let fresh = crate::manifest::catalog_dirs(&config.paths.plugin_dirs());
     let plan = crate::plan::plan(fresh.entries, config);
     crate::squad_panel::set_plan_order(&plan.nodes, &plan.order);
     for plugin in &group {
@@ -789,6 +790,134 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_shared_settings_edit_resettles_its_owner_and_keeps_an_invalid_neighbor_accepted() {
+        use crate::config::schema::{Restart, SettingDecl, ValueType};
+        use crate::config::snapshot::{Declared, GroupInput, Snapshot};
+        use crate::config::{parse, paths::Paths};
+        use std::path::PathBuf;
+
+        static A_ENABLED: SettingDecl = SettingDecl {
+            key: "enabled",
+            ty: ValueType::Bool,
+            default: "true",
+            description: "",
+            restart: Restart::Startup,
+            sensitive: false,
+        };
+        static A_MODE: SettingDecl = SettingDecl {
+            key: "mode",
+            ty: ValueType::Text,
+            default: "old",
+            description: "",
+            restart: Restart::Startup,
+            sensitive: false,
+        };
+        static B_ENABLED: SettingDecl = SettingDecl {
+            key: "enabled",
+            ty: ValueType::Bool,
+            default: "true",
+            description: "",
+            restart: Restart::Startup,
+            sensitive: false,
+        };
+        static B_MODE: SettingDecl = SettingDecl {
+            key: "mode",
+            ty: ValueType::Text,
+            default: "old",
+            description: "",
+            restart: Restart::Startup,
+            sensitive: false,
+        };
+        let declarations = [
+            Declared {
+                owner: "test.live-a",
+                group: "legacy-a",
+                decl: &A_ENABLED,
+            },
+            Declared {
+                owner: "test.live-a",
+                group: "legacy-a",
+                decl: &A_MODE,
+            },
+            Declared {
+                owner: "test.live-b",
+                group: "legacy-b",
+                decl: &B_ENABLED,
+            },
+            Declared {
+                owner: "test.live-b",
+                group: "legacy-b",
+                decl: &B_MODE,
+            },
+        ];
+        let snapshot = |text: &str| {
+            let input = GroupInput::present("settings", PathBuf::from("settings.ini"), text);
+            let paths = Paths::resolve(&PathBuf::from("C:/Game/bin"), &parse::parse("")).0;
+            Snapshot::build_with_extras(paths, &[input], &parse::parse(""), &declarations)
+        };
+        let ids = vec!["test.live-a".to_string(), "test.live-b".to_string()];
+        let accepted: HashMap<String, ConfigState> = [
+            (
+                "test.live-a".into(),
+                ConfigState {
+                    enabled: Some(true),
+                    settings: [("mode".into(), "old".into())].into(),
+                },
+            ),
+            (
+                "test.live-b".into(),
+                ConfigState {
+                    enabled: Some(true),
+                    settings: [("mode".into(), "old".into())].into(),
+                },
+            ),
+        ]
+        .into();
+        let candidate = snapshot(
+            "[test.live-a]\nenabled = true\nmode = new\n\
+             [test.live-b]\nenabled = maybe\nmode = unaccepted\n",
+        );
+        assert!(candidate.is_blocked("test.live-b"));
+        assert_eq!(candidate.settings("test.live-b")["mode"], "unaccepted");
+
+        let now = config_states(&candidate, &ids, Some(&accepted));
+        assert_eq!(now["test.live-a"].settings["mode"], "new");
+        assert_eq!(now["test.live-b"], accepted["test.live-b"]);
+        let changes = config_changes(&now, &now, &accepted, &ids.iter().cloned().collect());
+        assert_eq!(
+            changes,
+            [Change::Config(
+                "test.live-a".into(),
+                now["test.live-a"].clone()
+            )]
+        );
+        assert_eq!(
+            config_action(
+                &now["test.live-a"],
+                Some(&accepted["test.live-a"]),
+                true,
+                true,
+                false
+            ),
+            ConfigAction::Resettle
+        );
+        // The invalid neighbor keeps its accepted toggle on and receives no
+        // config change, so the watcher cannot disable or reload it.
+        assert_eq!(now["test.live-b"].enabled, Some(true));
+        assert!(!changes.iter().any(|change| change.id() == "test.live-b"));
+        assert_eq!(
+            config_action(
+                &now["test.live-b"],
+                Some(&accepted["test.live-b"]),
+                true,
+                true,
+                false
+            ),
+            ConfigAction::Keep
+        );
+    }
+
     fn config_map(state: ConfigState) -> HashMap<String, ConfigState> {
         [("a".to_string(), state)].into_iter().collect()
     }
@@ -860,6 +989,76 @@ mod tests {
         let (adds, removes) = directory_changes(&without, &without, &loaded, &known, &none);
         assert!(adds.is_empty());
         assert_eq!(removes, ["gone"]);
+    }
+
+    #[test]
+    fn a_loaded_plugin_follows_the_copy_the_folders_select() {
+        let base = std::env::temp_dir().join(format!(
+            "defiance-reload-moved-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&base);
+        let (primary, extra) = (base.join("plugins"), base.join("dev"));
+        std::fs::create_dir_all(&primary).unwrap();
+        std::fs::create_dir_all(&extra).unwrap();
+        let dirs = [primary.clone(), extra.clone()];
+        let (top, fallback) = (primary.join("moved.dll"), extra.join("moved.dll"));
+        // Both copies carry one stamp, so only the path tells them apart.
+        let when =
+            std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        let write = |path: &std::path::Path| {
+            std::fs::write(path, b"fixture").unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        };
+        let none = HashMap::new();
+        let id = "moved".to_string();
+
+        // Loaded from the extra folder, then a primary copy appears.
+        write(&fallback);
+        let loaded: HashMap<String, std::path::PathBuf> = [(id.clone(), fallback.clone())].into();
+        let before = directory(&dirs);
+        assert!(moved_sources(&before, &before, &loaded, &none).is_empty());
+        write(&top);
+        let after = directory(&dirs);
+        assert_eq!(after[&id], (top.clone(), before[&id].1));
+        // Seen once: maybe still being copied.
+        assert!(moved_sources(&after, &before, &loaded, &none).is_empty());
+        assert_eq!(
+            moved_sources(&after, &after, &loaded, &none),
+            [(id.clone(), (top.clone(), before[&id].1))]
+        );
+        // A failure with that stamp is not retried until the DLL changes.
+        let failed: HashMap<String, Stamp> = [(id.clone(), before[&id].1)].into();
+        assert!(moved_sources(&after, &after, &loaded, &failed).is_empty());
+
+        // Loaded from the primary folder, then it is removed: the extra
+        // folder's duplicate is the fallback.
+        let loaded: HashMap<String, std::path::PathBuf> = [(id.clone(), top.clone())].into();
+        assert!(moved_sources(&after, &after, &loaded, &none).is_empty());
+        std::fs::remove_file(&top).unwrap();
+        let fell_back = directory(&dirs);
+        assert_eq!(
+            moved_sources(&fell_back, &fell_back, &loaded, &none),
+            [(id.clone(), (fallback.clone(), after[&id].1))]
+        );
+        // The directory still lists the ID, so it is not removed or re-added.
+        let known: HashSet<String> = [id.clone()].into();
+        let reloadable: HashMap<String, bool> = [(id.clone(), true)].into();
+        let (adds, removes) = directory_changes(
+            &stamps(&fell_back),
+            &stamps(&fell_back),
+            &reloadable,
+            &known,
+            &none,
+        );
+        assert!(adds.is_empty() && removes.is_empty());
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
@@ -1040,6 +1239,10 @@ enum Change {
     Retry(String, Stamp),
     /// A loaded plugin's files are gone.
     Remove(String),
+    /// The folders now select another copy of a loaded plugin (a primary
+    /// copy added over an extra folder's, or removed from under one): its
+    /// path and stamp.
+    Moved(String, std::path::PathBuf, Stamp),
     /// A settled enabled state and settings snapshot from the config files.
     Config(String, ConfigState),
 }
@@ -1051,12 +1254,16 @@ impl Change {
             | Change::Add(id, _)
             | Change::Retry(id, _)
             | Change::Remove(id)
+            | Change::Moved(id, ..)
             | Change::Config(id, _) => id,
         }
     }
     fn stamp(&self) -> Stamp {
         match self {
-            Change::Reload(_, stamp) | Change::Add(_, stamp) | Change::Retry(_, stamp) => *stamp,
+            Change::Reload(_, stamp)
+            | Change::Add(_, stamp)
+            | Change::Retry(_, stamp)
+            | Change::Moved(_, _, stamp) => *stamp,
             Change::Remove(_) | Change::Config(_, _) => None,
         }
     }
@@ -1066,6 +1273,7 @@ impl Change {
             Change::Add(..) => "added; it loads",
             Change::Retry(..) => "replaced after startup failure; it retries",
             Change::Remove(_) => "removed; it unloads",
+            Change::Moved(..) => "now loads from another folder; it reloads",
             Change::Config(..) => "config changed; it reconciles at the safe point",
         }
     }
@@ -1252,6 +1460,12 @@ fn apply_pending(failed: &mut HashMap<String, Stamp>) {
             // A reload of an earlier one may already have reloaded this one as
             // a dependant.
             Change::Reload(id, stamp) if current.as_ref().is_none_or(|p| p.stamp != *stamp) => {
+                let before = lifecycle::loaded();
+                let result = reload(api, id);
+                successfully_reloaded.extend(reloaded_ids(&before, &lifecycle::loaded()));
+                result
+            }
+            Change::Moved(id, path, _) if current.as_ref().is_some_and(|p| p.path != *path) => {
                 let before = lifecycle::loaded();
                 let result = reload(api, id);
                 successfully_reloaded.extend(reloaded_ids(&before, &lifecycle::loaded()));
@@ -1675,7 +1889,11 @@ fn retry_startup(api: &'static Api, id: &str, stamp: Stamp) -> Result<(), String
         .ok_or_else(|| format!("{id} has no retryable startup failure"))?;
     let config = crate::config::current().ok_or_else(|| "no configuration".to_string())?;
     // A newer copy must settle in the watcher before it can replace this queued one.
-    if directory(&config.paths.plugin_dir).get(&id.to_ascii_lowercase()) != Some(&stamp) {
+    if directory(&config.paths.plugin_dirs())
+        .get(&id.to_ascii_lowercase())
+        .map(|s| s.1)
+        != Some(stamp)
+    {
         return Ok(());
     }
     let result = if loaded_in_place(&failure.path) {
@@ -1846,15 +2064,35 @@ fn config_now() -> HashMap<String, ConfigState> {
         .map(|entry| entry.id())
         .filter(|id| !id.eq_ignore_ascii_case(crate::config::builtin::CORE_ID))
         .collect();
+    let accepted = APPLIED_CONFIG
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    config_states(&config, &ids, accepted.as_ref())
+}
+
+/// Invalid candidate sections do not replace a plugin's last applied state.
+/// A shared settings file can contain a valid edit beside an invalid section;
+/// retaining the accepted state prevents that neighbor from being disabled or
+/// resettled with an empty settings map.
+fn config_states(
+    config: &crate::config::Snapshot,
+    ids: &[String],
+    accepted: Option<&HashMap<String, ConfigState>>,
+) -> HashMap<String, ConfigState> {
     ids.iter()
         .map(|id| {
-            (
-                id.to_ascii_lowercase(),
-                ConfigState {
-                    enabled: config.enabled(id),
-                    settings: config.settings(id),
-                },
-            )
+            let id = id.to_ascii_lowercase();
+            let state = if config.is_blocked(&id) {
+                accepted.and_then(|states| states.get(&id)).cloned()
+            } else {
+                None
+            }
+            .unwrap_or_else(|| ConfigState {
+                enabled: config.enabled(&id),
+                settings: config.settings(&id),
+            });
+            (id, state)
         })
         .collect()
 }
@@ -1902,18 +2140,55 @@ fn config_stamps(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Stamp)> {
     out
 }
 
-/// The directory's plugins (lowercase ID -> DLL stamp) as the watcher reads it.
-fn directory(plugin_dir: &std::path::Path) -> HashMap<String, Stamp> {
-    crate::manifest::catalog(plugin_dir)
+/// The plugins in the plugin folders (lowercase ID -> selected DLL and its
+/// stamp) as the watcher reads them: the plugins folder, then
+/// `extra_plugin_dirs`, with a duplicate ID's later copy left out as the
+/// startup catalog leaves it out.
+fn directory(plugin_dirs: &[std::path::PathBuf]) -> HashMap<String, Source> {
+    crate::manifest::catalog_dirs(plugin_dirs)
         .entries
         .iter()
         .map(|entry| {
-            (
-                entry.id().to_ascii_lowercase(),
-                lifecycle::stamp(&entry.path),
-            )
+            let stamp = lifecycle::stamp(&entry.path);
+            (entry.id().to_ascii_lowercase(), (entry.path.clone(), stamp))
         })
         .collect()
+}
+
+/// A plugin's selected DLL and its stamp.
+type Source = (std::path::PathBuf, Stamp);
+
+/// Lowercase ID -> stamp of each selected DLL.
+fn stamps(sources: &HashMap<String, Source>) -> HashMap<String, Stamp> {
+    sources
+        .iter()
+        .map(|(id, (_, stamp))| (id.clone(), *stamp))
+        .collect()
+}
+
+/// The loaded reloadable plugins (lowercase ID -> loaded path) whose selected
+/// copy is now another file, seen at the same path and stamp on both polls
+/// (`now`, `before`) and not a failure with that stamp. A copy with an
+/// identical stamp still counts: the path is what changed.
+fn moved_sources(
+    now: &HashMap<String, Source>,
+    before: &HashMap<String, Source>,
+    loaded: &HashMap<String, std::path::PathBuf>,
+    failed: &HashMap<String, Stamp>,
+) -> Vec<(String, Source)> {
+    let mut moved: Vec<_> = loaded
+        .iter()
+        .filter_map(|(id, path)| {
+            let source = now.get(id)?;
+            (source.1.is_some()
+                && source.0 != *path
+                && before.get(id) == Some(source)
+                && failed.get(id) != Some(&source.1))
+            .then(|| (id.clone(), source.clone()))
+        })
+        .collect();
+    moved.sort();
+    moved
 }
 
 /// The plugins to add and to remove, from two polls of the directory (`now`,
@@ -2010,7 +2285,7 @@ static TEST_RETRY_LISTED: Mutex<Option<HashMap<String, Stamp>>> = Mutex::new(Non
 #[cfg(feature = "test-host")]
 pub fn test_poll_startup_retries() -> Vec<String> {
     let config = crate::config::current().expect("test startup configuration");
-    let now = directory(&config.paths.plugin_dir);
+    let now = stamps(&directory(&config.paths.plugin_dirs()));
     let loaded = lifecycle::loaded()
         .into_iter()
         .map(|p| (p.id.to_ascii_lowercase(), p.reloadable))
@@ -2063,8 +2338,8 @@ pub fn start_watcher(api: &'static Api, develop: bool, toggle: bool) {
         .name("defiance hot reload".into())
         .spawn(move || watch(develop, toggle));
     let what = match (develop, toggle) {
-        (true, true) => "the plugins directory and the config files",
-        (true, false) => "the plugins directory",
+        (true, true) => "the plugin folders and the config files",
+        (true, false) => "the plugin folders",
         _ => "the config files",
     };
     match spawned {
@@ -2078,20 +2353,20 @@ pub fn start_watcher(api: &'static Api, develop: bool, toggle: bool) {
 fn watch(develop: bool, toggle: bool) {
     // The last stamp seen per plugin, to wait until a copy has finished.
     let mut seen: HashMap<String, Stamp> = HashMap::new();
-    let plugin_dir = crate::config::current()
+    let plugin_dirs = crate::config::current()
         .filter(|_| develop)
-        .map(|c| c.paths.plugin_dir.clone());
+        .map(|c| c.paths.plugin_dirs());
     let config_dir = crate::config::current()
         .filter(|_| toggle)
         .map(|c| c.paths.config_dir.clone());
     // Keep stable observations separate from the latest desired and
     // successfully applied config snapshots.
     let mut desired = if config_dir.is_some() {
-        APPLIED_CONFIG
+        let applied = APPLIED_CONFIG
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .clone()
-            .unwrap_or_else(config_now)
+            .clone();
+        applied.unwrap_or_else(config_now)
     } else {
         HashMap::new()
     };
@@ -2109,8 +2384,8 @@ fn watch(develop: bool, toggle: bool) {
         );
     }
     // The directory as the previous poll saw it.
-    let mut listed: HashMap<String, Stamp> =
-        plugin_dir.as_deref().map(directory).unwrap_or_default();
+    let mut listed: HashMap<String, Source> =
+        plugin_dirs.as_deref().map(directory).unwrap_or_default();
     let mut untracked = false;
     // Polls in a row with no mission loaded.
     let mut at_menu = 0;
@@ -2138,11 +2413,18 @@ fn watch(develop: bool, toggle: bool) {
             }
             seen.insert(plugin.id.clone(), now);
         }
-        if let Some(dir) = plugin_dir.as_deref() {
-            let now = directory(dir);
-            let loaded: HashMap<String, bool> = lifecycle::loaded()
+        if let Some(dirs) = plugin_dirs.as_deref() {
+            let sources = directory(dirs);
+            let (now, before) = (stamps(&sources), stamps(&listed));
+            let plugins = lifecycle::loaded();
+            let loaded: HashMap<String, bool> = plugins
                 .iter()
                 .map(|p| (p.id.to_ascii_lowercase(), p.reloadable))
+                .collect();
+            let paths: HashMap<String, std::path::PathBuf> = plugins
+                .iter()
+                .filter(|p| p.reloadable)
+                .map(|p| (p.id.to_ascii_lowercase(), p.path.clone()))
                 .collect();
             let known_now = known().clone().unwrap_or_default();
             let failed_lower: HashMap<String, Stamp> = failed_now
@@ -2150,15 +2432,18 @@ fn watch(develop: bool, toggle: bool) {
                 .map(|(id, stamp)| (id.to_ascii_lowercase(), *stamp))
                 .collect();
             let (adds, removes) =
-                directory_changes(&now, &listed, &loaded, &known_now, &failed_lower);
-            queue_startup_retries(&now, &listed, &loaded, &failed_lower);
+                directory_changes(&now, &before, &loaded, &known_now, &failed_lower);
+            queue_startup_retries(&now, &before, &loaded, &failed_lower);
+            for (id, (path, stamp)) in moved_sources(&sources, &listed, &paths, &failed_lower) {
+                queue(Change::Moved(id, path, stamp));
+            }
             for (id, stamp) in adds {
                 queue(Change::Add(id, stamp));
             }
             for id in removes {
                 queue(Change::Remove(id));
             }
-            listed = now;
+            listed = sources;
         }
         if let Some(dir) = config_dir.as_deref() {
             // Read the configuration when a file changed, and once more after,

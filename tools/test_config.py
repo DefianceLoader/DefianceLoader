@@ -91,7 +91,7 @@ class ConfigToolTests(unittest.TestCase):
         self.bootstrap.write_text("plugins = ../old/plugins\n")
         applied = self.run_tool("--apply")
         self.assertEqual(applied.returncode, 0, applied.stderr)
-        self.assertIn("up to date", applied.stdout)
+        self.assertIn("settings.ini", applied.stdout)
         self.assertEqual(self.bootstrap.read_text(), "plugins = ../old/plugins\n")
 
     def test_preview_reports_the_mismatch_and_writes_nothing(self):
@@ -101,25 +101,33 @@ class ConfigToolTests(unittest.TestCase):
         self.assertIn("set `plugins =", result.stdout)
         self.assertIn("wait = 15", result.stdout)
         self.assertIn("preview only", result.stdout)
-        self.assertFalse((self.root / "DefianceLoader" / "config" / "core.ini").exists())
+        self.assertFalse((self.root / "DefianceLoader" / "config" / "settings.ini").exists())
 
-    def test_apply_is_idempotent_and_preserves_explicit_values(self):
+    def test_apply_consolidates_legacy_files_and_bootstrap_keys(self):
         self.bootstrap.write_text("wait = 15\nallow_unknown_build = yes\n")
-        core = self.root / "DefianceLoader" / "config" / "core.ini"
-        core.parent.mkdir(parents=True)
+        config = self.root / "DefianceLoader" / "config"
+        config.mkdir(parents=True)
+        core = config / "core.ini"
+        infantry = config / "infantry.ini"
         core.write_text("[loader]\nwait = 5\n; keep me\n")
+        infantry.write_text("[defiance.selection]\nenabled = false\n")
         applied = self.run_tool("--apply")
         self.assertEqual(applied.returncode, 0, applied.stderr)
-        text = core.read_text()
+        settings = config / "settings.ini"
+        text = settings.read_text()
         self.assertIn("wait = 5", text)
         self.assertIn("; keep me", text)
         self.assertIn("allow_unknown_build = yes", text)
-        self.assertTrue((core.parent / "defiance-config.ini").is_file())
+        self.assertIn("[defiance.selection]", text)
+        self.assertIn("enabled = false", text)
+        self.assertTrue((config / "defiance-config.ini").is_file())
+        self.assertTrue(pathlib.Path(str(core) + ".defiance-backup").is_file())
+        self.assertTrue(pathlib.Path(str(infantry) + ".defiance-backup").is_file())
 
         again = self.run_tool("--apply")
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("up to date", again.stdout)
-        self.assertEqual(core.read_text(), text)
+        self.assertEqual(settings.read_text(), text)
 
     def test_a_newer_schema_is_refused(self):
         meta = self.root / "DefianceLoader" / "config"
@@ -148,8 +156,8 @@ class ConfigToolTests(unittest.TestCase):
     def test_report_names_paths_provenance_and_reasons_without_writing(self):
         config = self.root / "DefianceLoader" / "config"
         config.mkdir(parents=True)
-        (config / "infantry.ini").write_text("[defiance.selection]\nenabled = false\n")
-        (config / "core.ini").write_text("[loader]\nwait = 5\n")
+        (config / "settings.ini").write_text(
+            "[defiance.selection]\nenabled = false\n[loader]\nwait = 5\n")
         # A feature plugin declares its settings in the manifest packaged beside it.
         selection = "defiance_plugin_feature_selection"
         (self.plugins / f"{selection}.dll").write_bytes(b"defiance.selection plugin")
@@ -159,10 +167,10 @@ class ConfigToolTests(unittest.TestCase):
         result = self.run_tool("--report")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("defiance.selection.enabled = false", result.stdout)
-        self.assertIn("infantry.ini", result.stdout)
+        self.assertIn("settings.ini", result.stdout)
         self.assertIn("loader.wait = 5", result.stdout)
         # The report is read-only: it writes no defaults and no metadata.
-        self.assertFalse((config / "weapons.ini").exists())
+        self.assertFalse((config / "core.ini").exists())
         self.assertFalse((config / "defiance-config.ini").exists())
 
     def test_packaged_defaults_are_written_once_and_never_overwritten(self):
@@ -170,20 +178,49 @@ class ConfigToolTests(unittest.TestCase):
         first = subprocess.run([str(tool()), "--defaults", str(config)],
                                capture_output=True, text=True)
         self.assertEqual(first.returncode, 0, first.stderr)
-        core = config / "core.ini"
-        self.assertTrue(core.is_file())
-        self.assertTrue((config / "infantry.ini").is_file())
-        core.write_text("; mine\n[loader]\nwait = 3\n")
+        settings = config / "settings.ini"
+        self.assertTrue(settings.is_file())
+        settings.write_text("; mine\n[loader]\nwait = 3\n")
         second = subprocess.run([str(tool()), "--defaults", str(config)],
                                 capture_output=True, text=True)
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertIn("kept", second.stdout)
-        self.assertEqual(core.read_text(), "; mine\n[loader]\nwait = 3\n")
+        self.assertEqual(settings.read_text(), "; mine\n[loader]\nwait = 3\n")
+
+    def test_defaults_consolidate_legacy_files_before_filling_missing_settings(self):
+        config = self.root / "DefianceLoader" / "config"
+        config.mkdir(parents=True)
+        core = config / "core.ini"
+        infantry = config / "infantry.ini"
+        core.write_text("[loader]\nwait = 7\n")
+        infantry.write_text("[defiance.selection]\nenabled = false\n")
+        result = subprocess.run([str(tool()), "--defaults", str(config)],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        settings = config / "settings.ini"
+        text = settings.read_text()
+        self.assertIn("wait = 7", text)
+        self.assertIn("[defiance.selection]", text)
+        self.assertIn("enabled = false", text)
+        self.assertTrue(pathlib.Path(str(core) + ".defiance-backup").is_file())
+        self.assertTrue(pathlib.Path(str(infantry) + ".defiance-backup").is_file())
+
+    def test_defaults_refuse_unsupported_metadata_without_migrating_sources(self):
+        config = self.root / "DefianceLoader" / "config"
+        config.mkdir(parents=True)
+        (config / "core.ini").write_text("[loader]\nwait=7\n")
+        for metadata in ("[config]\nschema_version=99\n", "not valid metadata"):
+            (config / "defiance-config.ini").write_text(metadata)
+            before = {p: p.read_bytes() for p in config.iterdir()}
+            result = subprocess.run([str(tool()), "--defaults", str(config)],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertEqual({p: p.read_bytes() for p in config.iterdir()}, before)
 
     def test_migration_refuses_unreadable_or_malformed_inputs_without_writes(self):
         config = self.root / "DefianceLoader" / "config"
         config.mkdir(parents=True)
-        core = config / "core.ini"
+        core = config / "settings.ini"
         meta = config / "defiance-config.ini"
         for damaged in (self.bootstrap, core):
             for data in (b"\xff\xfe[\x00l\x00", b"[broken\nwait=7\n"):
@@ -202,7 +239,7 @@ class ConfigToolTests(unittest.TestCase):
 
     def test_migration_refuses_a_config_path_that_is_a_directory(self):
         self.bootstrap.write_text("wait=7\n")
-        core = self.root / "DefianceLoader" / "config" / "core.ini"
+        core = self.root / "DefianceLoader" / "config" / "settings.ini"
         core.mkdir(parents=True)
         (core / "keep.txt").write_text("keep")
         result = self.run_tool("--apply")

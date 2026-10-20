@@ -1,8 +1,10 @@
 """Check that the weapon-drop plugin resolves its sites on every local build.
 
-Pass the parity-test DLL as the first argument. This test maps local PE images
-as the loader does and calls only the plugin's resolve export; it does not
-execute code from a game image. The September 2026 builds must resolve and the
+Pass the plugin's parity-test DLL as the first argument and Core's as the
+second. This test maps local PE images as the loader does and calls only the
+plugin's resolve export, which takes the names Core's game-symbol catalog
+holds from Core's parity export over the same image; it does not execute code
+from a game image. The September 2026 builds must resolve and the
 December 2025 builds, which the plugin does not support, must be refused.
 """
 import ctypes as C
@@ -18,6 +20,8 @@ from pe import Image
 
 
 PLUGIN_PATH = pathlib.Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else None
+CORE_PATH = pathlib.Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else None
+CATALOG = C.CFUNCTYPE(C.c_size_t, C.c_char_p)
 
 
 def supported(build):
@@ -43,24 +47,37 @@ def mapped_image(image):
 
 
 class Plugin:
-    def __init__(self, path):
+    def __init__(self, path, core):
         self.dll = C.CDLL(str(path))
         self.resolve = self.dll.weapon_drops_test_resolve
-        self.resolve.argtypes = [C.c_void_p, C.c_size_t, C.c_size_t]
+        self.resolve.argtypes = [C.c_void_p, C.c_size_t, C.c_size_t, CATALOG]
         self.resolve.restype = C.c_int
+        self.core = C.CDLL(str(core))
+        self.symbol = self.core.defiance_test_game_symbol
+        self.symbol.argtypes = [C.c_void_p, C.c_size_t, C.c_size_t, C.c_char_p]
+        self.symbol.restype = C.c_size_t
+
+    def catalog(self, image, base):
+        """Core's catalog over the whole of `image`."""
+        buffer = (C.c_ubyte * len(image)).from_buffer(image)
+        return CATALOG(lambda name: self.symbol(C.addressof(buffer), len(image), base, name))
 
     def check(self, image, base, size=None):
         buffer = (C.c_ubyte * len(image)).from_buffer(image)
-        return self.resolve(C.addressof(buffer), len(image) if size is None else size, base)
+        size = len(image) if size is None else size
+        return self.resolve(C.addressof(buffer), size, base, self.catalog(image, base))
 
 
 class WeaponDropResolveTests(unittest.TestCase):
     def setUp(self):
         if PLUGIN_PATH is None:
             self.fail("pass the weapon-drops parity-test DLL path")
-        if not PLUGIN_PATH.is_file():
-            self.fail(f"parity-test DLL is missing: {PLUGIN_PATH.name}")
-        self.plugin = Plugin(PLUGIN_PATH)
+        if CORE_PATH is None:
+            self.fail("pass Core's parity-test DLL path")
+        for path in (PLUGIN_PATH, CORE_PATH):
+            if not path.is_file():
+                self.fail(f"parity-test DLL is missing: {path.name}")
+        self.plugin = Plugin(PLUGIN_PATH, CORE_PATH)
 
     def local(self):
         """Yield (build, image base, mapped image) for each local logic.dll."""
@@ -80,7 +97,8 @@ class WeaponDropResolveTests(unittest.TestCase):
         for build, base, image in self.local():
             if not supported(build):
                 continue
-            self.assertNotEqual(self.plugin.resolve(None, len(image), base), 0)
+            catalog = self.plugin.catalog(image, base)
+            self.assertNotEqual(self.plugin.resolve(None, len(image), base, catalog), 0)
             self.assertNotEqual(self.plugin.check(image, base, size=len(image) // 2), 0)
             self.assertNotEqual(self.plugin.check(image, base, size=0), 0)
 

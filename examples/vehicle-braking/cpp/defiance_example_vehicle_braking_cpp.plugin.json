@@ -1,4 +1,5 @@
 {
+  "$schema": "../../../schema/plugin.schema.json",
   "schema": 1,
   "id": "example.vehicle-braking.cpp",
   "dll": "defiance_example_vehicle_braking_cpp.dll",
@@ -22,6 +23,6 @@
       "description": "Destination slowdown window as a percentage of stock (50 to 100). 50 halves the window; 100 keeps stock behavior. Restart required."
     }
   ],
-  "depends": [],
+  "depends": [{ "id": "defiance.core" }],
   "conflicts": ["example.vehicle-braking.rust", "defiance.vehicle-arrival"]
 }

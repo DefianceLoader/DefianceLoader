@@ -197,14 +197,14 @@ fn remove(dir: &std::path::Path) {
     print_loaded();
 }
 
-/// Set `enabled` for `id` in the examples group file.
+/// Set `enabled` for `id` in settings.ini.
 fn set_enabled(dir: &std::path::Path, id: &str, on: bool) {
     set_value(dir, id, "enabled", &on.to_string());
 }
 
-/// Set `key` for `id` in the examples group file.
+/// Set `key` for `id` in settings.ini.
 fn set_value(dir: &std::path::Path, id: &str, key: &str, value: &str) {
-    let path = dir.join("../DefianceLoader/config/examples.ini");
+    let path = dir.join("../DefianceLoader/config/settings.ini");
     let text = std::fs::read_to_string(&path).unwrap();
     let mut out = String::new();
     let mut inside = false;
@@ -228,7 +228,7 @@ fn startup_retry(dir: &std::path::Path, mode: &str) {
     let repeat_failure = mode == "repeat";
     let moved_dll = mode == "moved";
     std::fs::write(
-        dir.join("../DefianceLoader/config/examples.ini"),
+        dir.join("../DefianceLoader/config/settings.ini"),
         "[example.counter]\nfail_init = true\n",
     )
     .unwrap();
@@ -370,7 +370,7 @@ fn startup_retry(dir: &std::path::Path, mode: &str) {
 
 /// A fresh disabled or non-reloadable candidate cannot retry a startup failure.
 fn startup_retry_refusal(dir: &std::path::Path, refusal: &str) {
-    let config = dir.join("../DefianceLoader/config/examples.ini");
+    let config = dir.join("../DefianceLoader/config/settings.ini");
     std::fs::write(&config, "[example.counter]\nfail_init = true\n").unwrap();
     let initial = defiance_loader::test_host::load_plugins(dir);
     println!("startup: {initial:?}");
@@ -442,7 +442,7 @@ fn startup_retry_refusal(dir: &std::path::Path, refusal: &str) {
 
 /// A queued candidate becomes stale if a newer DLL stamp arrives before apply.
 fn startup_retry_superseded(dir: &std::path::Path) {
-    let config = dir.join("../DefianceLoader/config/examples.ini");
+    let config = dir.join("../DefianceLoader/config/settings.ini");
     std::fs::write(&config, "[example.counter]\nfail_init = true\n").unwrap();
     let initial = defiance_loader::test_host::load_plugins(dir);
     println!("startup: {initial:?}");
@@ -526,7 +526,7 @@ fn settings(dir: &std::path::Path) {
 /// A plugin disabled in the startup snapshot is enabled live, then reloaded
 /// with a changed setting from the current configuration.
 fn live_enable_settings(dir: &std::path::Path) {
-    let config = dir.join("../DefianceLoader/config/examples.ini");
+    let config = dir.join("../DefianceLoader/config/settings.ini");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, "[example.counter]\nenabled = false\n").unwrap();
     for (id, state) in defiance_loader::test_host::load_plugins(dir) {
@@ -554,7 +554,7 @@ fn live_enable_settings(dir: &std::path::Path) {
 /// after startup, then reload the provider's DLL; planning must use their
 /// current enabled state rather than the startup snapshot.
 fn live_enable_reload(dir: &std::path::Path) {
-    let config = dir.join("../DefianceLoader/config/examples.ini");
+    let config = dir.join("../DefianceLoader/config/settings.ini");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(
         &config,

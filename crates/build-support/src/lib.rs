@@ -277,15 +277,19 @@ pub fn embed_all_units() {
 }
 
 /// Write `$OUT_DIR/signatures.rs`: the descriptor of every tracked build's
-/// every unit, whatever its plugin, as a `&[(build, name, descriptor)]` slice
-/// expression for `include!`. What Core matches an unrecognised build against:
-/// a build is told apart by all of its sites, not only by Core's own.
+/// every unit, whatever its plugin, as a `&[(build, name, descriptor, code)]`
+/// slice expression for `include!`, where `code` is the blob's FNV-1a 64
+/// digest. What Core matches an unrecognised build against: a build is told
+/// apart by all of its sites, not only by Core's own, and the digest tells
+/// which builds share a unit's code.
 pub fn embed_unit_signatures() {
     let mut out = String::from("&[\n");
-    for (build, name, json, _) in tracked_units(None) {
+    for (build, name, json, bin) in tracked_units(None) {
+        let code = std::fs::read(&bin).expect("reading a unit blob");
         out += &format!(
-            "    ({build:?}, {name:?}, include_str!({:?})),\n",
-            json.display().to_string()
+            "    ({build:?}, {name:?}, include_str!({:?}), {:#018x}),\n",
+            json.display().to_string(),
+            fnv1a64(&code)
         );
     }
     out += "]\n";
@@ -363,4 +367,12 @@ fn tracked_units(plugins: Option<&[&str]>) -> Vec<(String, String, PathBuf, Path
         }
     }
     found
+}
+
+/// The FNV-1a 64 digest of `bytes`: enough to tell whether two builds' blobs
+/// for a unit are the same, which is all [`embed_unit_signatures`] needs.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }

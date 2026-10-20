@@ -151,7 +151,7 @@ class StagingTests(unittest.TestCase):
         loader = self.root / "Game" / "DefianceLoader"
         (loader / "config").mkdir(parents=True)
         (loader / "logs").mkdir()
-        core = loader / "config" / "core.ini"
+        core = loader / "config" / "settings.ini"
         core.write_text("[loader]\nwait = 60\n")
         log = loader / "logs" / "defiance-loader.log"
         log.write_text("old session\n")
@@ -203,6 +203,49 @@ class StagingTests(unittest.TestCase):
         for spec in ("no_colon", ":stem", "plugins/x:"):
             with self.assertRaises(SystemExit):
                 stage.extra_pairs([spec])
+
+    def test_only_names_resolve_to_their_workspace_builds(self):
+        for name in ("expanded-ammo-menu", "defiance_plugin_expanded_ammo_menu",
+                     "Defiance-Plugin-Expanded-Ammo-Menu.dll"):
+            self.assertEqual(stage.plugin_stem(name), "defiance_plugin_expanded_ammo_menu")
+        chosen = stage.select(["expanded-ammo-menu", "core", "expanded_ammo_menu"], self.source)
+        self.assertEqual([dll.name for dll, _, _ in chosen],
+                         ["defiance_plugin_expanded_ammo_menu.dll", "defiance_plugin_core.dll"])
+        menu, core = chosen
+        self.assertEqual(menu[0].parent, stage.ROOT / "plugins/expanded-ammo-menu/target/release")
+        self.assertEqual(menu[1].parent, stage.ROOT / "plugins/expanded-ammo-menu")
+        self.assertIn("--manifest-path", menu[2])
+        self.assertEqual(core[:2], (self.source / "defiance_plugin_core.dll",
+                                    self.source / "defiance_plugin_core.plugin.json"))
+        self.assertEqual(core[2], ["build", "--release"])
+        # A main-workspace plugin with no crate is still found by its build.
+        self.assertEqual(stage.select(["test"], self.source)[0][0], self.source / self.plugin)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            stage.select(["no-such-plugin"], self.source)
+
+    def test_only_stages_just_the_named_plugins(self):
+        (self.source / "defiance_plugin_other.dll").write_bytes(b"defiance.other plugin")
+        dll = self.root / "defiance_plugin_regroup.dll"
+        dll.write_bytes(b"defiance.regroup standalone")
+        manifest = self.root / "defiance_plugin_regroup.plugin.json"
+        manifest.write_text('{"id": "defiance.regroup"}')
+        install = stage.Staging(self.game, self.source, False, False,
+                                extra_plugins=[(dll, manifest)], companion=False,
+                                only=[dll.name, self.plugin])
+        with contextlib.redirect_stdout(io.StringIO()):
+            install.install_plugins()
+        expected = self.root / "Game" / "DefianceLoader" / "plugins"
+        self.assertEqual(sorted(p.name for p in expected.iterdir()),
+                         sorted([dll.name, manifest.name, self.plugin, self.manifest]))
+        self.assertFalse(install.target.exists())
+
+    def test_a_locked_plugin_stops_with_the_reason(self):
+        install = stage.Staging(self.game, self.source, False, False, companion=False)
+        with unittest.mock.patch.object(stage.os, "replace", side_effect=PermissionError(13, "in use")), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as stop:
+            install.install_plugins()
+        self.assertIn("hot_reload", str(stop.exception))
+        self.assertEqual(list(install.plugin_dir.glob("*.partial")), [])
 
     def test_companion_ui_mod_is_staged_when_the_game_has_paks(self):
         with zipfile.ZipFile(self.root / "Game" / "basis.pak", "w") as archive:

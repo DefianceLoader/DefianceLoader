@@ -63,3 +63,11 @@ To build the assembly fallback DLL for comparison, run:
 ```powershell
 mise exec -- cargo build --release -p defiance-plugin-pickup --no-default-features --target-dir out/pickup-assembly
 ```
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| logic.dll | squad_ai_facet_dispatch_order | call site | 0x452b64 |

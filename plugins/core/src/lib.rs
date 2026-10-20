@@ -26,6 +26,7 @@ mod game;
 /// Diagnostic, never shipped (feature `inspect-probe`), kept privately.
 #[cfg(feature = "inspect-probe")]
 mod inspect_probe;
+mod layout_facts;
 mod multiplayer;
 mod patch;
 /// Shared with the performance plugin (`plugins/performance/src/lib.rs`),
@@ -36,6 +37,7 @@ mod relation;
 mod selection;
 mod session;
 mod sites;
+mod sites_service;
 mod squad_panel;
 mod symbols;
 #[cfg(feature = "test-host")]
@@ -142,16 +144,53 @@ enum Choice {
     Variant(&'static Variant),
     /// The reference pair, or a verified pair relocation carries.
     Reference,
-    /// `allow_unknown_build`: neither module is recognized; patch by signature.
-    Unknown,
+    /// `allow_unknown_build`: at most one module is recognized; patch by
+    /// signature.
+    Unknown(Option<Known>),
+}
+
+impl Choice {
+    /// The builds the probe tries first: the recognized module's, if any.
+    fn prefer(&self) -> &[&'static str] {
+        match self {
+            Choice::Unknown(Some(known)) => &known.builds,
+            _ => &[],
+        }
+    }
+}
+
+/// The recognized module of a pair whose other module is not: its name and
+/// the builds whose hash it has. Such a pair is patched only as one of those
+/// builds, matched in every site ([`mixed_refusal`]).
+struct Known {
+    module: &'static str,
+    builds: Vec<&'static str>,
+}
+
+/// The builds whose `module` ("logic.dll" or "game.dll") has `sha`: the
+/// reference (its own hash or a verified one) and each variant. `own` is the
+/// reference build's Core unit for that module.
+fn builds_of(module: &str, sha: &str, own: &Unit) -> Vec<&'static str> {
+    let reference =
+        (sha == own.source_sha256 || own.verified.iter().any(|v| v == sha)).then_some(REFERENCE);
+    let variants = VARIANTS.iter().filter(|v| {
+        sha == match module {
+            "logic.dll" => v.logic_sha,
+            _ => v.game_sha,
+        }
+    });
+    reference
+        .into_iter()
+        .chain(variants.map(|v| v.build))
+        .collect()
 }
 
 /// The units for a pair, or None to refuse it. `logic` and `game` are the
 /// reference build's Core units, which name its hashes and the verified
-/// builds. `allow_unknown_build` opens the signature path only when neither
-/// module is one any supported pair names (the reference, a verified build or
-/// a variant), so a recognized module is never patched beside one from
-/// another build.
+/// builds. `allow_unknown_build` opens the signature path when at most one
+/// module is one a supported pair names (the reference, a verified build or
+/// a variant), so two recognized modules from different builds are never
+/// patched together.
 fn choose(
     logic_sha: &str,
     game_sha: &str,
@@ -167,23 +206,100 @@ fn choose(
     {
         return Some(Choice::Reference);
     }
-    let logic_known = logic_sha == logic.source_sha256
-        || logic.verified.iter().any(|v| v == logic_sha)
-        || VARIANTS.iter().any(|v| v.logic_sha == logic_sha);
-    let game_known = game_sha == game.source_sha256
-        || game.verified.iter().any(|v| v == game_sha)
-        || VARIANTS.iter().any(|v| v.game_sha == game_sha);
-    (allow_unknown && !logic_known && !game_known).then_some(Choice::Unknown)
+    if !allow_unknown {
+        return None;
+    }
+    let known = |module, builds: Vec<_>| (!builds.is_empty()).then_some(Known { module, builds });
+    match (
+        known("logic.dll", builds_of("logic.dll", logic_sha, logic)),
+        known("game.dll", builds_of("game.dll", game_sha, game)),
+    ) {
+        (Some(_), Some(_)) => None,
+        (logic, game) => Some(Choice::Unknown(logic.or(game))),
+    }
+}
+
+/// Why a pair with one recognized module is refused after probing, or None
+/// to patch it: the probe must take one of that module's builds, and every
+/// plugin's sites must match it. Anything less would put a build's units on a
+/// module whose class offsets they may not have.
+fn mixed_refusal(choice: &Choice, probe: Option<&Probe>) -> Option<String> {
+    let Choice::Unknown(Some(known)) = choice else {
+        return None;
+    };
+    let builds = known.builds.join(", ");
+    let why = match probe {
+        Some(Ok(found)) if !known.builds.contains(&found.build) => {
+            format!("its sites are those of {}, not {builds}", found.build)
+        }
+        Some(Ok(found)) if !found.others.is_empty() => format!(
+            "not every site of the {} units matches it ({})",
+            found.build,
+            found.others.keys().cloned().collect::<Vec<_>>().join(", ")
+        ),
+        Some(Ok(_)) => return None,
+        Some(Err(rejected)) => format!(
+            "no supported build's sites match it ({})",
+            rejected.join("; ")
+        ),
+        None => "it was not probed".to_string(),
+    };
+    let other = match known.module {
+        "logic.dll" => "game.dll",
+        _ => "logic.dll",
+    };
+    Some(format!(
+        "{} is the {builds} build's and {other} is unrecognized, but {why}; refusing rather \
+         than patching mismatched modules",
+        known.module
+    ))
 }
 
 /// Every tracked build's unit descriptors, every plugin's: (build, name,
-/// descriptor). Core installs only its own units, but tells an unrecognized
-/// build's layout apart by all of them.
-static SIGNATURES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/signatures.rs"));
+/// descriptor, code digest). Core installs only its own units, but tells an
+/// unrecognized build's layout apart by all of them, and lets a plugin take
+/// another build's units only where they are the same code.
+static SIGNATURES: &[(&str, &str, &str, u64)] =
+    include!(concat!(env!("OUT_DIR"), "/signatures.rs"));
 
-/// What probing an unrecognized pair found: the build whose units it takes
-/// and that build's roster slot, or why each build was turned down.
-type Probe = Result<(&'static str, usize), Vec<String>>;
+/// What probing an unrecognized pair found: the build whose units Core takes,
+/// and which plugins take another build's.
+#[derive(Debug, PartialEq)]
+struct Found {
+    /// The build whose units Core takes: its class offsets and roster slot
+    /// are the ones Core's services read.
+    build: &'static str,
+    roster_slot: usize,
+    /// Each plugin whose sites do not all match `build`: the build whose
+    /// units it takes instead, or why no build's will do. Every other plugin
+    /// takes `build`.
+    others: BTreeMap<String, Result<&'static str, String>>,
+    /// The plugin each of `build`'s units belongs to, by unit name.
+    plugins: BTreeMap<&'static str, String>,
+    /// How many of `build`'s layout facts the pair's code confirms, of
+    /// [`layout_facts::WITNESSES`]; the rest have no unique witness there.
+    facts: usize,
+}
+
+impl Found {
+    /// The build whose units the plugin owning `unit` takes. A plugin no
+    /// build fits keeps `build`, whose relocation then names the site it
+    /// misses.
+    fn build_of(&self, unit: &str) -> &'static str {
+        match self
+            .plugins
+            .get(unit)
+            .and_then(|plugin| self.others.get(plugin))
+        {
+            Some(Ok(build)) => build,
+            _ => self.build,
+        }
+    }
+}
+
+/// What probing an unrecognized pair found, or why each build was turned
+/// down.
+type Probe = Result<Found, Vec<String>>;
 
 /// The candidates for an unrecognized pair, newest variant first and the
 /// reference last: a modded build is likeliest to have been made from the
@@ -196,19 +312,88 @@ fn candidates() -> impl Iterator<Item = (&'static str, usize)> {
         .chain([(REFERENCE, REFERENCE_ROSTER_SLOT)])
 }
 
-/// The first candidate build every one of whose units, every plugin's, finds
-/// all its sites once and unmoved apart in `logic` and `game`. A build is
-/// taken whole or not at all, so every plugin and both modules get the units
-/// of one layout; a pair that is like a build in some sites only is not that
-/// build. The probe is quiet: relocation explains a miss once units are
-/// chosen.
-fn probe(logic: &[u8], game: &[u8]) -> Probe {
+/// One candidate build's units matched against a pair.
+struct Matched {
+    build: &'static str,
+    roster_slot: usize,
+    /// Each unit, its code digest, and why its sites do not match the pair
+    /// (None when they all do).
+    units: Vec<(&'static str, Unit, u64, Option<String>)>,
+}
+
+impl Matched {
+    fn plugins(&self) -> std::collections::BTreeSet<&str> {
+        self.units
+            .iter()
+            .map(|(_, unit, ..)| unit.plugin.as_str())
+            .collect()
+    }
+
+    fn of<'a>(
+        &'a self,
+        plugin: &'a str,
+    ) -> impl Iterator<Item = &'a (&'static str, Unit, u64, Option<String>)> + 'a {
+        self.units
+            .iter()
+            .filter(move |(_, unit, ..)| unit.plugin == plugin)
+    }
+
+    /// Why `plugin`'s units do not all match the pair; None when they do.
+    fn miss<'a>(&'a self, plugin: &'a str) -> Option<&'a str> {
+        self.of(plugin).find_map(|(.., miss)| miss.as_deref())
+    }
+
+    /// Whether `plugin`'s units here are those of `other` but for where their
+    /// sites are: the same names, the same blobs, and descriptors alike
+    /// ([`Unit::equivalent`]), so either build's relocate to the same patch.
+    fn same_code(&self, other: &Matched, plugin: &str) -> bool {
+        let mut mine: Vec<_> = self.of(plugin).collect();
+        let mut theirs: Vec<_> = other.of(plugin).collect();
+        mine.sort_by_key(|(name, ..)| *name);
+        theirs.sort_by_key(|(name, ..)| *name);
+        mine.len() == theirs.len()
+            && mine
+                .iter()
+                .zip(&theirs)
+                .all(|(a, b)| a.0 == b.0 && a.2 == b.2 && a.1.equivalent(&b.1))
+    }
+}
+
+/// The build Core takes for an unrecognized pair, and the build each plugin
+/// takes. A candidate every unit of which, every plugin's, finds all its
+/// sites once and unmoved apart in `logic` and `game` is taken whole, the
+/// first one there is. Failing that, Core takes the candidate whose Core
+/// units match and whose units most plugins' match (the first on a tie): a
+/// build like that one in Core's sites but no others is not that build. A
+/// plugin whose sites do not all match it takes the first other candidate
+/// they all match whose units for it are the same code, so one plugin's moved
+/// site stops no other; with none, its units are refused. `prefer`'s builds
+/// are tried first, in candidate order: a pair one of whose modules is
+/// recognized is that module's build if every site matches. A candidate
+/// whose layout facts the pair's code contradicts ([`layout_facts`]) is
+/// turned down before its sites are looked at: its units would write its
+/// class offsets into a pair that has others. The probe is quiet: init logs
+/// what it chose, and relocation explains a miss.
+fn probe(logic: &[u8], game: &[u8], prefer: &[&str]) -> Probe {
     // Builds share most of their patterns: each is looked for once per module.
     let mut seen: std::collections::HashMap<(bool, Vec<Option<u8>>), Vec<usize>> =
         Default::default();
     let mut rejected = Vec::new();
-    'builds: for (build, roster_slot) in candidates() {
-        for &(_, name, descriptor) in SIGNATURES.iter().filter(|(b, _, _)| *b == build) {
+    let mut matched = Vec::new();
+    let mut order: Vec<_> = candidates().collect();
+    order.sort_by_key(|(build, _)| !prefer.contains(build));
+    let facts = layout_facts::read(logic, game);
+    'builds: for (build, roster_slot) in order {
+        let differ = layout_facts::disagreements(build, &facts);
+        if !differ.is_empty() {
+            rejected.push(format!(
+                "{build}: its layout facts differ ({})",
+                differ.join("; ")
+            ));
+            continue;
+        }
+        let mut units = Vec::new();
+        for &(_, name, descriptor, code) in SIGNATURES.iter().filter(|(b, ..)| *b == build) {
             let unit = match Unit::parse(descriptor) {
                 Ok(unit) => unit,
                 Err(e) => {
@@ -224,46 +409,135 @@ fn probe(logic: &[u8], game: &[u8]) -> Probe {
                     continue 'builds;
                 }
             };
-            let found = defiance_core::scan::Moves::find_by(&unit.sites, |pattern| {
+            let miss = defiance_core::scan::Moves::find_by(&unit.sites, |pattern| {
                 seen.entry((is_logic, pattern.to_vec()))
                     .or_insert_with(|| defiance_core::scan::scan(image, pattern))
                     .clone()
-            });
-            if let Err((e, _)) = found {
-                rejected.push(format!("{build}: {name}: {e}"));
-                continue 'builds;
-            }
+            })
+            .err()
+            .map(|(e, _)| format!("{name}: {e}"));
+            units.push((name, unit, code, miss));
         }
-        return Ok((build, roster_slot));
+        let candidate = Matched {
+            build,
+            roster_slot,
+            units,
+        };
+        if candidate.units.iter().all(|(.., miss)| miss.is_none()) {
+            return Ok(found(&candidate, &[], &facts));
+        }
+        if let Some(miss) = candidate.miss("core") {
+            rejected.push(format!("{build}: {miss}"));
+        }
+        matched.push(candidate);
     }
-    Err(rejected)
+    let core = matched
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| candidate.miss("core").is_none())
+        .max_by_key(|(at, candidate)| {
+            let fits = candidate
+                .plugins()
+                .iter()
+                .filter(|plugin| candidate.miss(plugin).is_none())
+                .count();
+            (fits, std::cmp::Reverse(*at))
+        });
+    match core {
+        Some((_, chosen)) => Ok(found(chosen, &matched, &facts)),
+        None => Err(rejected),
+    }
+}
+
+/// `chosen` as the build Core takes, each plugin it does not fit taking the
+/// first of `matched` that fits it with the same code; `facts` are the
+/// layout facts read from the pair, none of which contradicts `chosen`.
+fn found(chosen: &Matched, matched: &[Matched], facts: &[Option<i32>]) -> Found {
+    let others = chosen
+        .plugins()
+        .into_iter()
+        .filter_map(|plugin| {
+            let miss = chosen.miss(plugin)?;
+            let other = matched
+                .iter()
+                .find(|other| {
+                    other.build != chosen.build
+                        && other.miss(plugin).is_none()
+                        && chosen.same_code(other, plugin)
+                })
+                .map(|other| other.build)
+                .ok_or_else(|| {
+                    format!("{miss}, and no build its sites match has the same {plugin} units")
+                });
+            Some((plugin.to_string(), other))
+        })
+        .collect();
+    Found {
+        build: chosen.build,
+        roster_slot: chosen.roster_slot,
+        others,
+        plugins: chosen
+            .units
+            .iter()
+            .map(|(name, unit, ..)| (*name, unit.plugin.clone()))
+            .collect(),
+        facts: facts.iter().flatten().count(),
+    }
 }
 
 /// One probe per process: init and the patch contract must patch an
 /// unrecognized pair as the same build, and the scan is not free. `images`
 /// reads the unmodified (logic.dll, game.dll) images when nothing has
-/// probed yet.
+/// probed yet; `prefer` is [`probe`]'s.
 static PROBED: std::sync::OnceLock<Probe> = std::sync::OnceLock::new();
 
 fn probed(
+    prefer: &[&str],
     images: impl FnOnce() -> Result<(Vec<u8>, Vec<u8>), String>,
 ) -> Result<&'static Probe, String> {
     if let Some(found) = PROBED.get() {
         return Ok(found);
     }
     let (logic, game) = images()?;
-    Ok(PROBED.get_or_init(|| probe(&logic, &game)))
+    Ok(PROBED.get_or_init(|| probe(&logic, &game, prefer)))
 }
 
 /// The build whose units patch `choice`, and its roster slot. An unknown
-/// pair takes the probed build, or the reference when no build matches, so
-/// relocation fails with the reference's near misses.
-fn build_for(choice: &Choice, probe: Option<&Probe>) -> (&'static str, usize) {
+/// pair takes the probed build; None when no build matches it, and then no
+/// build's units apply: their class offsets may be stale for this pair.
+fn build_for(choice: &Choice, probe: Option<&Probe>) -> Option<(&'static str, usize)> {
     match (choice, probe) {
-        (Choice::Variant(v), _) => (v.build, v.roster_slot),
-        (Choice::Unknown, Some(Ok(found))) => *found,
-        _ => (REFERENCE, REFERENCE_ROSTER_SLOT),
+        (Choice::Variant(v), _) => Some((v.build, v.roster_slot)),
+        (Choice::Reference, _) => Some((REFERENCE, REFERENCE_ROSTER_SLOT)),
+        (Choice::Unknown(_), Some(Ok(found))) => Some((found.build, found.roster_slot)),
+        (Choice::Unknown(_), _) => None,
     }
+}
+
+/// Why Core installs no build-specific units: set once, by `init`, when
+/// `allow_unknown_build` lets through a pair no supported build's sites all
+/// match. Core then stays up with the services that need no units, and its
+/// `patch` service refuses every plugin's units with this reason.
+static NO_UNITS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Core's own hook sites in game.dll at `base`, from Core's game unit `own`
+/// (already relocated where the build calls for it): the lobby connection,
+/// and the tactical state's constructor and destructor. Each is an error when
+/// the unit has no such site.
+fn self_hook_sites(
+    own: &Unit,
+    base: usize,
+) -> (Result<usize, String>, Result<(usize, usize), String>) {
+    let site = |name: &str| {
+        own.sites
+            .iter()
+            .find(|site| site.name == name)
+            .map(|site| base + site.start)
+            .ok_or_else(|| format!("the build has no {name} site"))
+    };
+    let tactical_state = site("tactical_state_ctor")
+        .and_then(|ctor| site("tactical_state_dtor").map(|dtor| (ctor, dtor)));
+    (site("lobby_connect"), tactical_state)
 }
 
 /// A build's units, parsed, each beside its embedded form.
@@ -289,11 +563,13 @@ fn core_unit(units: &[(Unit, &'static Embedded)], module: &str) -> Result<Unit, 
         .ok_or_else(|| format!("no Core unit for {module}"))
 }
 
+type NativeHookSites = (Option<usize>, Option<(usize, usize)>);
+
 /// Resolve Core's optional self-hook sites with the same build pair and
 /// relocation rules used during init, without allocating pools or publishing
 /// services. Relocation reads game.dll's original view, so the sites resolve
 /// the same before and after Core hooks them.
-fn native_hook_sites(api: &Api) -> Result<(Option<usize>, Option<(usize, usize)>), String> {
+fn native_hook_sites(api: &Api) -> Result<NativeHookSites, String> {
     let logic_target = module_target(api, "logic.dll").ok_or("logic.dll is not loaded")?;
     let game_target = module_target(api, "game.dll").ok_or("game.dll is not loaded")?;
     let logic_sha = defiance_core::sha256::file(&logic_target.path)
@@ -315,7 +591,7 @@ fn native_hook_sites(api: &Api) -> Result<(Option<usize>, Option<(usize, usize)>
     )
     .ok_or("logic.dll and game.dll are not a supported build pair")?;
     let outcome = match choice {
-        Choice::Unknown => Some(probed(|| {
+        Choice::Unknown(_) => Some(probed(choice.prefer(), || {
             let original = |target: &Target, name: &str| {
                 plan::original_image(target.base as *const u8, target.size)
                     .ok_or_else(|| format!("{name} is unreadable"))
@@ -327,9 +603,15 @@ fn native_hook_sites(api: &Api) -> Result<(Option<usize>, Option<(usize, usize)>
         })?),
         _ => None,
     };
+    if let Some(why) = mixed_refusal(&choice, outcome) {
+        return Err(why);
+    }
+    // A pair no build matches still has Core's own hooks, at the reference
+    // unit's sites found by signature; they are function entries Core hooks
+    // with Rust, not unit code.
     let units = match build_for(&choice, outcome) {
-        (REFERENCE, _) => reference,
-        (build, _) => units_of(build)?,
+        Some((REFERENCE, _)) | None => reference,
+        Some((build, _)) => units_of(build)?,
     };
     let own = core_unit(&units, "game.dll")?;
     let pristine = needs_relocation(&game_sha, &own.source_sha256, &own.verified, scan)
@@ -344,14 +626,8 @@ fn native_hook_sites(api: &Api) -> Result<(Option<usize>, Option<(usize, usize)>
             .map_err(|e| format!("game.dll: {e}"))?,
         None => own,
     };
-    let site = |name: &str| {
-        own.sites
-            .iter()
-            .find(|site| site.name == name)
-            .map(|site| game_target.base as usize + site.start)
-    };
-    let tactical_state = site("tactical_state_ctor").zip(site("tactical_state_dtor"));
-    Ok((site("lobby_connect"), tactical_state))
+    let (lobby_connect, tactical_state) = self_hook_sites(&own, game_target.base as usize);
+    Ok((lobby_connect.ok(), tactical_state.ok()))
 }
 
 #[link(name = "kernel32")]
@@ -493,6 +769,14 @@ struct Runtime {
     /// Every unit linked so far, by name ([`patch`]).
     linked: Mutex<BTreeMap<String, patch::Linked>>,
     crash_ranges: Option<&'static defiance_api::CrashRangesV1>,
+}
+static RUNTIME: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
+
+/// What `init` prepares before it publishes anything.
+struct Prepared {
+    /// The runtime that installs units; None when no build's units apply
+    /// ([`NO_UNITS`]).
+    runtime: Option<Runtime>,
     /// The game's lobby connection, which the multiplayer guard hooks; None
     /// when its signature was not found in this build.
     lobby_connect: Option<usize>,
@@ -500,7 +784,6 @@ struct Runtime {
     /// report hooks; None when either signature was not found.
     tactical_state: Option<(usize, usize)>,
 }
-static RUNTIME: std::sync::OnceLock<Runtime> = std::sync::OnceLock::new();
 
 /// The logic manager's trace ring: an index, then 32 sixteen-byte entries.
 const TRACE_RING_BYTES: usize = 0x10 + 32 * 16;
@@ -588,7 +871,31 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
     if api.abi_version != ABI_VERSION || api.reserved != 0 {
         return 1;
     }
-    let prepare = || -> Result<Runtime, String> {
+    // Core's own hook sites, each kept or dropped with the warning that says
+    // what goes unguarded without it.
+    let self_hooks =
+        |(lobby, tactical): (Result<usize, String>, Result<(usize, usize), String>)| {
+            let lobby_connect = lobby
+                .map_err(|e| {
+                    say(
+                        api,
+                        LOG_WARN,
+                        &format!("multiplayer: {e}; online play is not guarded"),
+                    )
+                })
+                .ok();
+            let tactical_state = tactical
+                .map_err(|e| {
+                    say(
+                        api,
+                        LOG_WARN,
+                        &format!("session: {e}; hot reload stays off"),
+                    )
+                })
+                .ok();
+            (lobby_connect, tactical_state)
+        };
+    let prepare = || -> Result<Prepared, String> {
         let logic_target = module_target(api, "logic.dll").ok_or("logic.dll is not loaded")?;
         let game_target = module_target(api, "game.dll").ok_or("game.dll is not loaded")?;
         let scan = if config_flag(api, "", "allow_unknown_build") {
@@ -598,7 +905,8 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
         };
         // The two hashes together choose the units: a build's classes moved
         // relative to another's, so a logic.dll and game.dll from different
-        // builds must never be mixed.
+        // builds must never be mixed. A recognized module beside an
+        // unrecognized one is patched only as its own build.
         let logic_sha = defiance_core::sha256::file(&logic_target.path)
             .map_err(|e| format!("hashing logic.dll: {e}"))?;
         let game_sha = defiance_core::sha256::file(&game_target.path)
@@ -621,25 +929,82 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
         // every build's sites against them, and relocation reuses them.
         let mut images = [None, None];
         let outcome = match choice {
-            Choice::Unknown => {
+            Choice::Unknown(_) => {
                 let logic = module_image(&logic_target)?;
                 let game = module_image(&game_target)?;
-                let found = PROBED.get_or_init(|| probe(&logic, &game));
+                let found = PROBED.get_or_init(|| probe(&logic, &game, choice.prefer()));
                 images = [Some(logic), Some(game)];
                 Some(found)
             }
             _ => None,
         };
-        let (build, roster_slot) = build_for(&choice, outcome);
+        if let Some(why) = mixed_refusal(&choice, outcome) {
+            return Err(why);
+        }
+        let Some((build, roster_slot)) = build_for(&choice, outcome) else {
+            // No build's class offsets are known to hold for this pair, so no
+            // unit is installed and nothing that reads them is published.
+            // Core's own hooks are function entries hooked with Rust, found by
+            // the reference unit's signatures.
+            let rejected = match outcome {
+                Some(Err(rejected)) => rejected.join("; "),
+                _ => String::new(),
+            };
+            let reason = format!(
+                "logic.dll and game.dll are unrecognized and no supported build's sites all \
+                 match them ({rejected})"
+            );
+            say(
+                api,
+                LOG_WARN,
+                &format!(
+                    "allow_unknown_build: {reason}; Core installs no build-specific units: the \
+                     patch service refuses every plugin's units and game-access is withheld"
+                ),
+            );
+            let _ = NO_UNITS.set(reason);
+            let [_, game_image] = images;
+            let game_image = game_image.ok_or("game.dll was not read")?;
+            let sites = core_unit(&reference, "game.dll").and_then(|own| {
+                own.relocate(&game_image, &game_sha)
+                    .map_err(|e| format!("game.dll: {e}"))
+            });
+            let (lobby_connect, tactical_state) = match sites {
+                Ok(own) => self_hooks(self_hook_sites(&own, game_target.base as usize)),
+                Err(e) => {
+                    say(
+                        api,
+                        LOG_WARN,
+                        &format!("{e}; online play is not guarded and hot reload stays off"),
+                    );
+                    (None, None)
+                }
+            };
+            return Ok(Prepared {
+                runtime: None,
+                lobby_connect,
+                tactical_state,
+            });
+        };
         game::set_roster_slot(roster_slot);
-        let known_build = !matches!(choice, Choice::Unknown);
+        let known_build = !matches!(choice, Choice::Unknown(_));
         match (&choice, outcome) {
             (Choice::Variant(_), _) => say(
                 api,
                 LOG_INFO,
                 &format!("both modules match the supported build {build}; using its units"),
             ),
-            (Choice::Unknown, Some(Ok(_))) => say(
+            (Choice::Unknown(Some(known)), _) => say(
+                api,
+                LOG_INFO,
+                &format!(
+                    "allow_unknown_build: {} is the {build} build's, and every site of the \
+                     {build} units matches the unrecognized other module; patching them with \
+                     those units, relocated by signature",
+                    known.module
+                ),
+            ),
+            (Choice::Unknown(None), Some(Ok(found))) if found.others.is_empty() => say(
                 api,
                 LOG_INFO,
                 &format!(
@@ -648,17 +1013,49 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
                      relocated by signature"
                 ),
             ),
-            (Choice::Unknown, Some(Err(rejected))) => say(
-                api,
-                LOG_WARN,
-                &format!(
-                    "allow_unknown_build: logic.dll and game.dll are unrecognized and no \
-                     supported build's sites all match them ({}); trying the reference units \
-                     by signature",
-                    rejected.join("; ")
-                ),
-            ),
+            (Choice::Unknown(None), Some(Ok(found))) => {
+                say(
+                    api,
+                    LOG_INFO,
+                    &format!(
+                        "allow_unknown_build: logic.dll and game.dll are unrecognized; no \
+                         build's sites all match them, but Core's sites and the most plugins' \
+                         are those of {build}; patching them with those units, relocated by \
+                         signature"
+                    ),
+                );
+                for (plugin, other) in &found.others {
+                    match other {
+                        Ok(other) => say(
+                            api,
+                            LOG_INFO,
+                            &format!(
+                                "allow_unknown_build: {plugin} takes the {other} units: its \
+                                 sites match them, and they are the {build} units' code"
+                            ),
+                        ),
+                        Err(why) => say(
+                            api,
+                            LOG_WARN,
+                            &format!("allow_unknown_build: {plugin}'s units are refused: {why}"),
+                        ),
+                    }
+                }
+            }
             _ => {}
+        }
+        if let (Choice::Unknown(_), Some(Ok(found))) = (&choice, outcome) {
+            say(
+                api,
+                LOG_INFO,
+                &format!(
+                    "allow_unknown_build: the code confirms {} of the {build} build's {} \
+                     witnessed layout facts and contradicts none; {} more have no witness",
+                    found.facts,
+                    layout_facts::WITNESSES.len(),
+                    layout_facts::UNWITNESSED.len()
+                ),
+            );
         }
         let units = match build {
             REFERENCE => reference,
@@ -741,56 +1138,34 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
                 )
             };
         }
-        let site = |name: &str| {
-            core_game
-                .sites
-                .iter()
-                .find(|site| site.name == name)
-                .map(|site| game.base + site.start)
-                .ok_or_else(|| format!("the build has no {name} site"))
-        };
-        let lobby_connect = match site("lobby_connect") {
-            Ok(address) => Some(address),
-            Err(e) => {
-                say(
-                    api,
-                    LOG_WARN,
-                    &format!("multiplayer: {e}; online play is not guarded"),
-                );
-                None
-            }
-        };
-        let tactical_state = match (site("tactical_state_ctor"), site("tactical_state_dtor")) {
-            (Ok(ctor), Ok(dtor)) => Some((ctor, dtor)),
-            (Err(e), _) | (_, Err(e)) => {
-                say(
-                    api,
-                    LOG_WARN,
-                    &format!("session: {e}; hot reload stays off"),
-                );
-                None
-            }
-        };
-        Ok(Runtime {
-            logic,
-            game,
-            trace_ring,
-            build: std::ffi::CString::new(build)
-                .map(|name| &*Box::leak(name.into_boxed_c_str()))
-                .map_err(|_| "a build name holds a NUL")?,
-            known_build,
-            linked: Mutex::new(BTreeMap::new()),
-            crash_ranges,
+        let (lobby_connect, tactical_state) = self_hooks(self_hook_sites(&core_game, game.base));
+        Ok(Prepared {
+            runtime: Some(Runtime {
+                logic,
+                game,
+                trace_ring,
+                build: std::ffi::CString::new(build)
+                    .map(|name| &*Box::leak(name.into_boxed_c_str()))
+                    .map_err(|_| "a build name holds a NUL")?,
+                known_build,
+                linked: Mutex::new(BTreeMap::new()),
+                crash_ranges,
+            }),
             lobby_connect,
             tactical_state,
         })
     };
     match prepare() {
-        Ok(runtime) => {
-            if RUNTIME.set(runtime).is_err() {
-                return 1;
+        Ok(prepared) => {
+            let units_apply = prepared.runtime.is_some();
+            if let Some(runtime) = prepared.runtime {
+                if RUNTIME.set(runtime).is_err() {
+                    return 1;
+                }
             }
-            if defiance_feature_sdk::services::available()
+            // game-access reads class offsets of the build whose units apply.
+            if units_apply
+                && defiance_feature_sdk::services::available()
                 && unsafe {
                     defiance_feature_sdk::services::register(c"game-access", 1, &game::API)
                 }
@@ -816,13 +1191,29 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
             }
             if defiance_feature_sdk::services::available() {
                 match facets::resolve_loaded(api) {
-                    Ok(()) => {
+                    Ok(resolved) => {
                         if unsafe {
                             defiance_feature_sdk::services::register(c"facets", 1, &facets::API)
                         }
                         .is_err()
                         {
                             return 1;
+                        }
+                        match resolved.human_ai {
+                            Ok(()) => {
+                                if unsafe {
+                                    defiance_feature_sdk::services::register(
+                                        c"facets",
+                                        2,
+                                        &facets::API_V2,
+                                    )
+                                }
+                                .is_err()
+                                {
+                                    return 1;
+                                }
+                            }
+                            Err(e) => say(api, LOG_WARN, &format!("facets v2 unavailable: {e}")),
                         }
                     }
                     Err(e) => say(api, LOG_WARN, &format!("facets service unavailable: {e}")),
@@ -851,8 +1242,8 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
                 }
             }
             if defiance_feature_sdk::services::available() {
-                let runtime = RUNTIME.get().expect("set above");
-                symbols::resolve_loaded(api, runtime.known_build.then_some(runtime.build));
+                let build = RUNTIME.get().filter(|r| r.known_build).map(|r| r.build);
+                symbols::resolve_loaded(api, build);
                 for (name, status) in symbols::unresolved() {
                     say(
                         api,
@@ -862,6 +1253,35 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
                 }
                 if unsafe {
                     defiance_feature_sdk::services::register(c"game-symbols", 1, &symbols::API)
+                }
+                .is_err()
+                {
+                    return 1;
+                }
+                sites_service::install(api);
+                if unsafe {
+                    defiance_feature_sdk::services::register(c"sites", 1, &sites_service::API)
+                }
+                .is_err()
+                {
+                    return 1;
+                }
+                if unsafe {
+                    defiance_feature_sdk::services::register(c"sites", 2, &sites_service::API_V2)
+                }
+                .is_err()
+                {
+                    return 1;
+                }
+                if unsafe {
+                    defiance_feature_sdk::services::register(c"sites", 3, &sites_service::API_V3)
+                }
+                .is_err()
+                {
+                    return 1;
+                }
+                if unsafe {
+                    defiance_feature_sdk::services::register(c"sites", 4, &sites_service::API_V4)
                 }
                 .is_err()
                 {
@@ -883,14 +1303,17 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
                 return 1;
             }
             if defiance_feature_sdk::services::available()
-                && unsafe { defiance_feature_sdk::services::register(c"build", 1, &BUILD) }.is_err()
+                && (unsafe { defiance_feature_sdk::services::register(c"build", 1, &BUILD) }
+                    .is_err()
+                    || unsafe { defiance_feature_sdk::services::register(c"build", 2, &BUILD_V2) }
+                        .is_err())
             {
                 return 1;
             }
-            if let Some(address) = RUNTIME.get().and_then(|runtime| runtime.lobby_connect) {
+            if let Some(address) = prepared.lobby_connect {
                 multiplayer::install(api, address);
             }
-            if let Some((ctor, dtor)) = RUNTIME.get().and_then(|runtime| runtime.tactical_state) {
+            if let Some((ctor, dtor)) = prepared.tactical_state {
                 session::install(api, ctor, dtor);
             }
             squad_panel::install(api);
@@ -910,6 +1333,36 @@ unsafe extern "C" fn build_name() -> *const c_char {
     RUNTIME
         .get()
         .map_or(core::ptr::null(), |runtime| runtime.build.as_ptr())
+}
+
+/// The build whose units apply to the plugin owning `unit`: the probed
+/// choice for a pair `allow_unknown_build` let through, else the runtime's.
+fn unit_build_of(unit: &str) -> Option<&'static CStr> {
+    let runtime = RUNTIME.get()?;
+    let build = match PROBED.get() {
+        Some(Ok(found)) if !runtime.known_build => found.build_of(unit),
+        _ => return Some(runtime.build),
+    };
+    // Build names come from the variant table, which holds no NULs.
+    static NAMES: std::sync::OnceLock<Vec<(&'static str, std::ffi::CString)>> =
+        std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        candidates()
+            .filter_map(|(name, _)| Some((name, std::ffi::CString::new(name).ok()?)))
+            .collect()
+    });
+    names
+        .iter()
+        .find(|(name, _)| *name == build)
+        .map(|(_, c_name)| c_name.as_c_str())
+}
+
+unsafe extern "C" fn unit_build(unit: *const c_char) -> *const c_char {
+    if unit.is_null() {
+        return build_name();
+    }
+    let unit = unsafe { CStr::from_ptr(unit) }.to_string_lossy();
+    unit_build_of(&unit).map_or(core::ptr::null(), CStr::as_ptr)
 }
 
 /// Every write Core's installers plan for the current configuration, read
@@ -953,6 +1406,12 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
 /// `defiance.core` / `build`, version 1.
 static BUILD: defiance_api::BuildV1 = defiance_api::BuildV1 { name: build_name };
 
+/// `defiance.core` / `build`, version 2.
+static BUILD_V2: defiance_api::BuildV2 = defiance_api::BuildV2 {
+    name: build_name,
+    unit_build,
+};
+
 #[no_mangle]
 pub extern "C" fn defiance_plugin() -> *const Plugin {
     defiance_api::leak(Plugin {
@@ -965,6 +1424,8 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
 }
 
 #[no_mangle]
+/// # Safety
+/// When non-null, `api` must point to a valid API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     unsafe { patch_contract(api) }
 }
@@ -1086,11 +1547,11 @@ mod tests {
         assert!(variant_for("no", "no").is_none());
     }
 
-    /// `allow_unknown_build` never pairs a recognized module with a stranger:
-    /// a variant's logic.dll with an unknown game.dll (or the reverse) would
-    /// otherwise get the reference units and their stale class offsets.
+    /// Two recognized modules from different builds are never patched
+    /// together. `allow_unknown_build` lets a recognized module beside an
+    /// unrecognized one through to the probe, naming the builds it may be.
     #[test]
-    fn unknown_builds_are_never_mixed_with_known_modules() {
+    fn known_modules_from_different_builds_are_never_mixed() {
         let reference = units_of(REFERENCE).unwrap();
         let logic = core_unit(&reference, "logic.dll").unwrap();
         let game = core_unit(&reference, "game.dll").unwrap();
@@ -1107,15 +1568,19 @@ mod tests {
             assert!(
                 matches!(pick(v.logic_sha, v.game_sha, false), Some(Choice::Variant(found)) if std::ptr::eq(found, v))
             );
+            assert!(pick(v.logic_sha, "unknown", false).is_none());
+            assert!(pick("unknown", v.game_sha, false).is_none());
+            assert!(
+                matches!(pick(v.logic_sha, "unknown", true),
+                    Some(Choice::Unknown(Some(Known { module: "logic.dll", builds }))) if builds == [v.build]),
+                "variant logic with an unknown game"
+            );
+            assert!(
+                matches!(pick("unknown", v.game_sha, true),
+                    Some(Choice::Unknown(Some(Known { module: "game.dll", builds }))) if builds == [v.build]),
+                "unknown logic with a variant game"
+            );
             for allow in [false, true] {
-                assert!(
-                    pick(v.logic_sha, "unknown", allow).is_none(),
-                    "variant logic with an unknown game"
-                );
-                assert!(
-                    pick("unknown", v.game_sha, allow).is_none(),
-                    "unknown logic with a variant game"
-                );
                 assert!(
                     pick(v.logic_sha, &game_ref, allow).is_none(),
                     "variant logic with the reference game"
@@ -1126,12 +1591,27 @@ mod tests {
                 );
             }
         }
-        assert!(pick(&logic_ref, "unknown", true).is_none());
-        assert!(pick("unknown", &game_ref, true).is_none());
+        assert!(pick(&logic_ref, "unknown", false).is_none());
+        for (l, g) in [
+            (logic_ref.as_str(), "unknown"),
+            ("unknown", game_ref.as_str()),
+        ] {
+            assert!(
+                matches!(pick(l, g, true), Some(Choice::Unknown(Some(Known { builds, .. }))) if builds == [REFERENCE])
+            );
+        }
+        for &(l, g) in VERIFIED_PAIRS {
+            assert!(
+                matches!(pick(l, "unknown", true), Some(Choice::Unknown(Some(Known { builds, .. }))) if builds == [REFERENCE])
+            );
+            assert!(
+                matches!(pick("unknown", g, true), Some(Choice::Unknown(Some(Known { builds, .. }))) if builds == [REFERENCE])
+            );
+        }
         assert!(pick("unknown", "unknown", false).is_none());
         assert!(matches!(
             pick("unknown", "also unknown", true),
-            Some(Choice::Unknown)
+            Some(Choice::Unknown(None))
         ));
     }
 
@@ -1139,7 +1619,7 @@ mod tests {
     /// that build has them; zero where a site leaves a byte free.
     fn images_like(build: &str) -> (Vec<u8>, Vec<u8>) {
         let mut images = (vec![0u8; 0x100], vec![0u8; 0x100]);
-        for &(_, _, descriptor) in SIGNATURES.iter().filter(|(b, _, _)| *b == build) {
+        for &(_, _, descriptor, _) in SIGNATURES.iter().filter(|(b, ..)| *b == build) {
             let unit = Unit::parse(descriptor).unwrap();
             let image = match unit.module.as_str() {
                 "logic.dll" => &mut images.0,
@@ -1160,14 +1640,14 @@ mod tests {
         images
     }
 
+    type Layout = std::collections::BTreeMap<(String, String), (Vec<Option<u8>>, usize)>;
+
     /// Every site of `build`'s units, by unit and site, as what the probe can
     /// tell a build by: its pattern and how far it lies into its function's
     /// sites. Where the function moved does not count.
-    fn layout(
-        build: &str,
-    ) -> std::collections::BTreeMap<(String, String), (Vec<Option<u8>>, usize)> {
+    fn layout(build: &str) -> Layout {
         let mut out = std::collections::BTreeMap::new();
-        for &(_, name, descriptor) in SIGNATURES.iter().filter(|(b, _, _)| *b == build) {
+        for &(_, name, descriptor, _) in SIGNATURES.iter().filter(|(b, ..)| *b == build) {
             let sites = Unit::parse(descriptor).unwrap().sites;
             for site in &sites {
                 let first = sites
@@ -1194,9 +1674,10 @@ mod tests {
         assert_eq!(order[0], VARIANTS.last().unwrap().build);
         for (at, (build, roster_slot)) in candidates().enumerate() {
             let (logic, game) = images_like(build);
-            let (found, slot) = probe(&logic, &game).unwrap_or_else(|why| {
+            let probed = probe(&logic, &game, &[]).unwrap_or_else(|why| {
                 panic!("{build}'s own sites are not found: {}", why.join("; "))
             });
+            let found = probed.build;
             let first_alike = order
                 .iter()
                 .position(|other| layout(other) == layout(build))
@@ -1206,10 +1687,14 @@ mod tests {
                 found, order[first_alike],
                 "{build}'s sites were taken for {found}'s"
             );
-            assert_eq!(slot, roster_slot);
-            let choice = Choice::Unknown;
-            let outcome = Ok((found, slot));
-            assert_eq!(build_for(&choice, Some(&outcome)), (found, roster_slot));
+            assert_eq!(probed.roster_slot, roster_slot);
+            assert!(probed.others.is_empty(), "{build}: {:?}", probed.others);
+            let choice = Choice::Unknown(None);
+            let outcome = Ok(probed);
+            assert_eq!(
+                build_for(&choice, Some(&outcome)),
+                Some((found, roster_slot))
+            );
             assert!(units_of(found)
                 .unwrap()
                 .iter()
@@ -1217,17 +1702,18 @@ mod tests {
         }
     }
 
-    /// A pair no build's sites all match is patched with the reference
-    /// units, whose relocation then fails naming the site and its near miss.
+    /// A pair no build's sites all match gets no build's units: Core runs
+    /// without them. The reference units, which degraded init still relocates
+    /// for the self-hooks, fail there naming the site and its near miss.
     #[test]
-    fn an_unknown_pair_like_no_build_fails_on_the_reference_sites() {
+    fn an_unknown_pair_like_no_build_gets_no_units() {
         let (mut logic, game) = images_like(REFERENCE);
         // One reference site changed in one byte: the reference no longer
         // matches, and no variant does either.
         let unit = Unit::parse(
             SIGNATURES
                 .iter()
-                .find(|(b, name, _)| *b == REFERENCE && *name == "core-logic")
+                .find(|(b, name, ..)| *b == REFERENCE && *name == "core-logic")
                 .unwrap()
                 .2,
         )
@@ -1235,7 +1721,7 @@ mod tests {
         let site = &unit.sites[0];
         let at = site.start + site.pattern.iter().position(Option::is_some).unwrap();
         logic[at] ^= 0xff;
-        let rejected = probe(&logic, &game).unwrap_err();
+        let rejected = probe(&logic, &game, &[]).unwrap_err();
         assert_eq!(rejected.len(), candidates().count(), "{rejected:?}");
         assert!(
             rejected
@@ -1244,10 +1730,8 @@ mod tests {
             "{rejected:?}"
         );
         let outcome = Err(rejected);
-        assert_eq!(
-            build_for(&Choice::Unknown, Some(&outcome)),
-            (REFERENCE, REFERENCE_ROSTER_SLOT)
-        );
+        assert_eq!(build_for(&Choice::Unknown(None), Some(&outcome)), None);
+        assert_eq!(build_for(&Choice::Unknown(None), None), None);
         let reference = units_of(REFERENCE).unwrap();
         let err = core_unit(&reference, "logic.dll")
             .unwrap()
@@ -1257,15 +1741,172 @@ mod tests {
         assert!(err.contains("differs in 1 of its"), "{err}");
     }
 
+    /// A recognized module beside an unrecognized one is patched as its own
+    /// build when every site matches it, even where a newer build's sites are
+    /// alike; as another build, or with any plugin's site missed, the pair
+    /// is refused.
+    #[test]
+    fn a_known_module_beside_an_unknown_one_is_patched_only_as_its_own_build() {
+        let known = |builds: Vec<&'static str>| {
+            Choice::Unknown(Some(Known {
+                module: "logic.dll",
+                builds,
+            }))
+        };
+        let (mut logic, mut game) = images_like(REFERENCE);
+        let reference = known(vec![REFERENCE]);
+        let found = probe(&logic, &game, reference.prefer()).unwrap();
+        assert_eq!(found.build, REFERENCE);
+        assert_eq!(mixed_refusal(&reference, Some(&Ok(found))), None);
+
+        let unlike = VARIANTS
+            .iter()
+            .find(|v| layout(v.build) != layout(REFERENCE))
+            .expect("a variant laid out unlike the reference");
+        let variant = known(vec![unlike.build]);
+        let found = probe(&logic, &game, variant.prefer()).unwrap();
+        assert_ne!(found.build, unlike.build);
+        let why = mixed_refusal(&variant, Some(&Ok(found))).unwrap();
+        assert!(why.contains(&format!("not {}", unlike.build)), "{why}");
+
+        let (_, unit) = some_plugin_unit();
+        let site = &unit.sites[0];
+        let at = site.start + site.pattern.iter().position(Option::is_some).unwrap();
+        match unit.module.as_str() {
+            "logic.dll" => logic[at] ^= 0xff,
+            _ => game[at] ^= 0xff,
+        }
+        let found = probe(&logic, &game, reference.prefer()).unwrap();
+        let why = mixed_refusal(&reference, Some(&Ok(found))).unwrap();
+        assert!(why.contains(&unit.plugin), "{why}");
+        let why = mixed_refusal(&reference, Some(&Err(vec!["gone".into()]))).unwrap();
+        assert!(why.contains("refusing"), "{why}");
+        assert_eq!(mixed_refusal(&Choice::Unknown(None), None), None);
+    }
+
+    /// A plugin other than Core whose reference unit, the first there is.
+    fn some_plugin_unit() -> (&'static str, Unit) {
+        SIGNATURES
+            .iter()
+            .filter(|(b, ..)| *b == REFERENCE)
+            .map(|&(_, name, descriptor, _)| (name, Unit::parse(descriptor).unwrap()))
+            .find(|(_, unit)| unit.plugin != "core")
+            .expect("a plugin unit in the reference build")
+    }
+
+    /// One plugin's site moved out from under it leaves every other plugin,
+    /// and Core, on the build the rest of the pair matches; that plugin alone
+    /// is refused, and its units keep that build so relocation names the miss.
+    #[test]
+    fn one_plugins_moved_site_stops_no_other_plugin() {
+        let (mut logic, mut game) = images_like(REFERENCE);
+        let (name, unit) = some_plugin_unit();
+        let site = &unit.sites[0];
+        let at = site.start + site.pattern.iter().position(Option::is_some).unwrap();
+        match unit.module.as_str() {
+            "logic.dll" => logic[at] ^= 0xff,
+            _ => game[at] ^= 0xff,
+        }
+        let found = probe(&logic, &game, &[]).unwrap();
+        let alike = candidates()
+            .map(|(build, _)| build)
+            .find(|other| layout(other) == layout(REFERENCE))
+            .unwrap();
+        assert_eq!(found.build, alike);
+        assert_eq!(
+            found.others.keys().collect::<Vec<_>>(),
+            [&unit.plugin],
+            "{:?}",
+            found.others
+        );
+        let why = found.others[&unit.plugin].as_ref().unwrap_err();
+        assert!(why.contains("no build its sites match"), "{why}");
+        assert_eq!(found.build_of(name), found.build);
+        assert_eq!(found.build_of("core-logic"), found.build);
+    }
+
+    /// A plugin no site of Core's build fits takes another build whose sites
+    /// it matches, but only one whose units for it are the same code.
+    #[test]
+    fn a_plugin_takes_another_build_only_where_its_code_is_the_same() {
+        let (name, unit) = some_plugin_unit();
+        let core = || {
+            SIGNATURES
+                .iter()
+                .filter(|(b, ..)| *b == REFERENCE)
+                .map(|&(_, name, descriptor, code)| (name, Unit::parse(descriptor).unwrap(), code))
+                .filter(|(_, u, _)| u.plugin == "core")
+                .map(|(name, u, code)| (name, u, code, None))
+                .collect::<Vec<_>>()
+        };
+        let matched = |build, code: u64, miss: Option<&str>| Matched {
+            build,
+            roster_slot: 7,
+            units: core()
+                .into_iter()
+                .chain([(name, unit.clone(), code, miss.map(str::to_string))])
+                .collect(),
+        };
+        let chosen = matched("chosen", 1, Some("moved"));
+        let same = matched("same", 1, None);
+        let other_code = matched("other code", 2, None);
+        let missing = matched("missing too", 1, Some("moved here too"));
+
+        let found = super::found(&chosen, &[missing, other_code, same], &[]);
+        assert_eq!((found.build, found.roster_slot), ("chosen", 7));
+        assert_eq!(found.others[&unit.plugin], Ok("same"));
+        assert_eq!(found.build_of(name), "same");
+        assert_eq!(found.build_of("core-logic"), "chosen");
+
+        let other_code = matched("other code", 2, None);
+        let found = super::found(&chosen, &[other_code], &[]);
+        assert!(found.others[&unit.plugin].is_err());
+        assert_eq!(found.build_of(name), "chosen");
+    }
+
     /// Every reference build in `bin/` probes as the reference. Skips the
     /// builds this checkout lacks; the game files are never committed.
     /// `--nocapture` shows what each probe costs at startup.
     #[test]
     fn the_reference_builds_in_bin_probe_as_the_reference() {
         for (build, logic, game) in builds_in_bin(|build| build.ends_with("2025-12-23")) {
-            let found = timed_probe(build, &logic, &game);
-            assert_eq!(found, Ok((REFERENCE, REFERENCE_ROSTER_SLOT)), "{build}");
+            let found = timed_probe(build, &logic, &game).unwrap();
+            assert_eq!(
+                (found.build, found.roster_slot),
+                (REFERENCE, REFERENCE_ROSTER_SLOT),
+                "{build}"
+            );
+            assert!(found.others.is_empty(), "{build}: {:?}", found.others);
+            assert_eq!(found.facts, layout_facts::WITNESSES.len(), "{build}");
         }
+    }
+
+    /// A pair whose code states another roster slot than every candidate
+    /// whose sites it matches is no build: the reference with its roster
+    /// witness rewritten to an unknown slot.
+    #[test]
+    fn a_contradicted_layout_fact_turns_the_build_down() {
+        let Some((build, mut logic, game)) =
+            builds_in_bin(|build| build == defiance_core::sites::BUILDS[0])
+                .into_iter()
+                .next()
+        else {
+            return;
+        };
+        let witness = &layout_facts::WITNESSES[layout_facts::SQUAD_ROSTER];
+        let pattern = defiance_core::parse_pattern(witness.pattern).unwrap();
+        let [at] = defiance_core::scan::scan(&logic, &pattern)[..] else {
+            panic!("{build}: the roster witness does not match once");
+        };
+        logic[at + witness.disp..at + witness.disp + 4].copy_from_slice(&0x3e8i32.to_le_bytes());
+        let rejected = timed_probe(build, &logic, &game).unwrap_err();
+        assert!(
+            rejected
+                .iter()
+                .any(|why| why.starts_with("reference: its layout facts differ")
+                    && why.contains("code has 0x3e8, build 0x3b8")),
+            "{rejected:?}"
+        );
     }
 
     /// Every variant build in `bin/` probes as a build whose sites land, in
@@ -1281,8 +1922,11 @@ mod tests {
                 .iter()
                 .find(|v| v.build == build.replace('/', "-"))
                 .unwrap_or_else(|| panic!("{build}: no variant"));
-            let (found, roster_slot) = timed_probe(build, &logic, &game).unwrap();
-            assert_eq!(roster_slot, own.roster_slot, "{build}");
+            let probed = timed_probe(build, &logic, &game).unwrap();
+            let found = probed.build;
+            assert_eq!(probed.roster_slot, own.roster_slot, "{build}");
+            assert_eq!(probed.facts, layout_facts::WITNESSES.len(), "{build}");
+            assert!(probed.others.is_empty(), "{build}: {:?}", probed.others);
             // The two builds share most patterns: each is scanned for once.
             let mut seen = Default::default();
             assert_eq!(
@@ -1310,7 +1954,7 @@ mod tests {
 
     fn timed_probe(build: &str, logic: &[u8], game: &[u8]) -> Probe {
         let started = std::time::Instant::now();
-        let found = probe(logic, game);
+        let found = probe(logic, game, &[]);
         eprintln!("{build}: {found:?} in {:?}", started.elapsed());
         found
     }
@@ -1324,7 +1968,7 @@ mod tests {
         seen: &mut std::collections::HashMap<(bool, Vec<Option<u8>>), Vec<usize>>,
     ) -> std::collections::BTreeMap<(String, String), usize> {
         let mut out = std::collections::BTreeMap::new();
-        for &(_, name, descriptor) in SIGNATURES.iter().filter(|(b, _, _)| *b == build) {
+        for &(_, name, descriptor, _) in SIGNATURES.iter().filter(|(b, ..)| *b == build) {
             let unit = Unit::parse(descriptor).unwrap();
             let is_logic = unit.module == "logic.dll";
             let image = if is_logic { logic } else { game };

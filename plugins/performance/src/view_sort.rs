@@ -24,6 +24,7 @@ use crate::plan::{self, Kind, Plan, Write};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize, Ordering};
 
 /// The camera position the predicate holds, then the stable sort's dispatch:
@@ -328,14 +329,14 @@ pub fn plan(api: &Api, setting: &str) -> Result<Plan, String> {
     })
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     if setting == "engine" {
-        return;
+        return Feature::Off;
     }
     let result = plan(api, setting).and_then(|plan| {
         plan::apply(api, &plan).map_err(|_| "its call could not be redirected".to_string())
     });
-    match result {
+    match &result {
         Ok(()) => super::say(
             api,
             LOG_INFO,
@@ -347,6 +348,7 @@ pub fn install(api: &Api, setting: &str) {
             &format!("view sort: {e}; the game's own is used"),
         ),
     }
+    result.into()
 }
 
 #[cfg(test)]
@@ -408,7 +410,9 @@ mod tests {
         panic!("a control block's last reference was released");
     }
 
-    fn vtables() -> (Box<[usize; 42]>, Box<[usize; 15]>, Box<[usize; 2]>) {
+    type TestVtables = (Box<[usize; 42]>, Box<[usize; 15]>, Box<[usize; 2]>);
+
+    fn vtables() -> TestVtables {
         let mut object = Box::new([0usize; 42]);
         object[OBJECT_NODE / 8] = object_node as unsafe extern "C" fn(_, _) -> _ as usize;
         object[OBJECT_TYPE / 8] = object_kind as unsafe extern "C" fn(_) -> _ as usize;
@@ -420,11 +424,9 @@ mod tests {
     }
 
     /// `n` objects: a few types, many equal flags and distances.
-    fn scene(
-        rng: &mut Rng,
-        n: usize,
-        vt: &(Box<[usize; 42]>, Box<[usize; 15]>, Box<[usize; 2]>),
-    ) -> Vec<Box<Object>> {
+    // Scene objects are passed to fake engine calls as pointers.
+    #[allow(clippy::vec_box)]
+    fn scene(rng: &mut Rng, n: usize, vt: &TestVtables) -> Vec<Box<Object>> {
         let kinds = [0, 5, 20000, 20001, 50000, BY_DISTANCE, BY_DISTANCE, 90000];
         let grid = rng.below(2) == 0;
         (0..n)
@@ -523,15 +525,15 @@ mod tests {
     fn world2() -> Option<Stable> {
         let dir = std::env::var_os("DEFIANCE_GAME_DIR")?;
         let path = std::path::Path::new(&dir).join("bin").join("world2.dll");
-        let image = defiance_core::pe::map_file(&path).ok()?;
+        let image = defiance_sites::pe::map_file(&path).ok()?;
         let find = |text: &str| -> Option<usize> {
-            let pattern = defiance_core::pattern::parse(text).ok()?;
-            let hits = defiance_core::scan::scan(&image, &pattern);
+            let pattern = defiance_sites::pattern::parse(text).ok()?;
+            let hits = defiance_sites::scan::scan(&image, &pattern);
             (hits.len() == 1).then(|| hits[0])
         };
         let site = SITE_PATTERNS.iter().find_map(|text| find(text))?;
         let compare = find(COMPARE_PATTERN)?;
-        let stable_pattern = defiance_core::pattern::parse(STABLE_PATTERN).ok()?;
+        let stable_pattern = defiance_sites::pattern::parse(STABLE_PATTERN).ok()?;
         let wide: Vec<u16> = path
             .as_os_str()
             .to_string_lossy()
@@ -543,7 +545,7 @@ mod tests {
         assert!(!base.is_null());
         let at = |rva: usize| unsafe { base.add(rva) };
         let stable = unsafe { call_target(at(site + SITE_CALL_AT)) } - base as usize;
-        assert!(defiance_core::scan::scan(&image, &stable_pattern).contains(&stable));
+        assert!(defiance_sites::scan::scan(&image, &stable_pattern).contains(&stable));
         assert!(unsafe { vouched(at(stable), at(compare)) });
         let call = unsafe { at(compare).sub(COMPARE_AT).add(MEMMOVE_CALL_AT) };
         assert_eq!(unsafe { *call }, 0xe8);

@@ -53,6 +53,15 @@ impl Kind {
             Kind::Call => "call site",
         }
     }
+
+    /// The `PATCH_KIND_*` constant the ABI names this kind by.
+    fn abi(&self) -> u32 {
+        match self {
+            Kind::Entry => defiance_api::PATCH_KIND_ENTRY,
+            Kind::Bytes => defiance_api::PATCH_KIND_BYTES,
+            Kind::Call => defiance_api::PATCH_KIND_CALL,
+        }
+    }
 }
 
 struct Installed {
@@ -297,11 +306,7 @@ pub fn validate_staged_contract(owner: usize, expected: &[ExpectedPatch]) -> Res
         .collect();
     let mut matched = vec![false; expected.len()];
     for request in &actual {
-        let kind = match request.hook.kind {
-            Kind::Entry => defiance_api::PATCH_KIND_ENTRY,
-            Kind::Bytes => defiance_api::PATCH_KIND_BYTES,
-            Kind::Call => defiance_api::PATCH_KIND_CALL,
-        };
+        let kind = request.hook.kind.abi();
         let found = expected.iter().enumerate().find_map(|(index, entry)| {
             (!matched[index]
                 && entry.target == request.hook.target
@@ -1030,6 +1035,81 @@ pub fn remove_owned_report(owner: usize) -> (usize, usize) {
     (removed, failed)
 }
 
+/// The first loader-owned write overlapping `[address, address + length)`,
+/// published hooks before staged ones, with its owner's name.
+fn owner_of(address: usize, length: usize) -> Option<(defiance_api::PatchOwnerV1, String)> {
+    let describe = |hook: &Installed, published: bool| {
+        let owner = defiance_api::PatchOwnerV1 {
+            start: hook.target,
+            length: hook.original.len(),
+            kind: hook.kind.abi(),
+            published: published as u32,
+            name_len: hook.owner_name.len(),
+        };
+        (owner, hook.owner_name.clone())
+    };
+    let installed = INSTALLED.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(hook) = installed
+        .iter()
+        .find(|hook| overlaps(hook, address, length))
+    {
+        return Some(describe(hook, true));
+    }
+    drop(installed);
+    STAGED
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .iter()
+        .find(|staged| overlaps(&staged.hook, address, length))
+        .map(|staged| describe(&staged.hook, false))
+}
+
+/// `PatchOwnersV1::owner_of`. The name is copied because the owner's record
+/// goes away when it unloads.
+unsafe extern "C" fn api_owner_of(
+    address: usize,
+    length: usize,
+    out: *mut defiance_api::PatchOwnerV1,
+    name: *mut core::ffi::c_char,
+    name_capacity: usize,
+) -> i32 {
+    if length == 0 || out.is_null() || (name.is_null() && name_capacity != 0) {
+        return 2;
+    }
+    let Some((owner, owner_name)) = owner_of(address, length) else {
+        return 1;
+    };
+    unsafe { out.write(owner) };
+    if name_capacity != 0 {
+        let copied = owner_name.len().min(name_capacity - 1);
+        unsafe {
+            core::ptr::copy_nonoverlapping(owner_name.as_ptr(), name.cast::<u8>(), copied);
+            name.add(copied).write(0);
+        }
+    }
+    0
+}
+
+/// The loader's `patch-owners` v1 table.
+pub static OWNERS_API: defiance_api::PatchOwnersV1 = defiance_api::PatchOwnersV1 {
+    owner_of: api_owner_of,
+};
+
+fn record_mapping(target: usize, length: usize, stub: usize, stub_size: usize, owner: &str) {
+    crate::crash::map(
+        target,
+        target.saturating_add(length),
+        &format!("{owner} patch site"),
+    );
+    if stub != 0 {
+        crate::crash::map(
+            stub,
+            stub.saturating_add(stub_size),
+            &format!("{owner} trampoline/relay for {target:#x}"),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1432,6 +1512,75 @@ mod tests {
         let mut before = unsafe { read(page, 4) };
         assert!(!put_back_originals(page as usize, &mut before));
         assert_eq!(remove_owned(54), 1);
+        unsafe { win::VirtualFree(page.cast(), 0, win::MEM_RELEASE) };
+    }
+
+    fn query_owner(address: usize, length: usize, capacity: usize) -> (i32, PatchOwner, String) {
+        let mut owner = PatchOwner::default();
+        let mut name = vec![0x7f_u8; capacity];
+        let status = unsafe {
+            (OWNERS_API.owner_of)(
+                address,
+                length,
+                &mut owner,
+                name.as_mut_ptr().cast(),
+                capacity,
+            )
+        };
+        let text = name
+            .iter()
+            .position(|&byte| byte == 0)
+            .map(|end| String::from_utf8_lossy(&name[..end]).into_owned())
+            .unwrap_or_default();
+        (status, owner, text)
+    }
+
+    use defiance_api::PatchOwnerV1 as PatchOwner;
+
+    #[test]
+    fn patch_owners_name_live_and_staged_writes() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let page = code_page();
+        let original = unsafe { read(page, 6) };
+        let replacement = [0xb8, 7, 0, 0, 0, 0xc3];
+        begin_plugin(55, "live patcher");
+        unsafe { patch_bytes(page.cast(), &original, &replacement) }.unwrap();
+        end_plugin();
+
+        let (status, owner, name) = query_owner(page as usize + 5, 4, 64);
+        assert_eq!(status, 0);
+        assert_eq!(name, "live patcher");
+        assert_eq!(
+            owner,
+            PatchOwner {
+                start: page as usize,
+                length: 6,
+                kind: defiance_api::PATCH_KIND_BYTES,
+                published: 1,
+                name_len: 12,
+            }
+        );
+        // A short buffer gets a truncated, terminated name and the full length.
+        let (status, owner, name) = query_owner(page as usize, 1, 5);
+        assert_eq!((status, name.as_str(), owner.name_len), (0, "live", 12));
+        assert_eq!(query_owner(page as usize + 6, 4, 64).0, 1);
+        assert_eq!(query_owner(page as usize, 0, 64).0, 2);
+        let mut owner = PatchOwner::default();
+        let status = unsafe {
+            (OWNERS_API.owner_of)(page as usize, 1, &mut owner, core::ptr::null_mut(), 0)
+        };
+        assert_eq!((status, owner.published), (0, 1));
+        assert_eq!(remove_owned(55), 1);
+
+        let tail = unsafe { read(page.add(8), 4) };
+        begin_managed_plugin(56, "staged patcher");
+        unsafe { patch_bytes(page.add(8).cast(), &tail, &[0x90; 4]) }.unwrap();
+        end_plugin();
+        let (status, owner, name) = query_owner(page as usize, 16, 64);
+        assert_eq!((status, name.as_str()), (0, "staged patcher"));
+        assert_eq!((owner.start, owner.published), (page as usize + 8, 0));
+        assert_eq!(discard_staged(&[56]), 1);
+        assert_eq!(query_owner(page as usize, 16, 64).0, 1);
         unsafe { win::VirtualFree(page.cast(), 0, win::MEM_RELEASE) };
     }
     // Explicit address windows make the distant-detour cases independent of
@@ -1867,20 +2016,5 @@ mod tests {
         assert_eq!(relative32(from, origin + 0x8000_0000), None);
         assert_eq!(relative32(from, origin - 0x8000_0001), None);
         assert_eq!(relative32(usize::MAX, 0), None);
-    }
-}
-
-fn record_mapping(target: usize, length: usize, stub: usize, stub_size: usize, owner: &str) {
-    crate::crash::map(
-        target,
-        target.saturating_add(length),
-        &format!("{owner} patch site"),
-    );
-    if stub != 0 {
-        crate::crash::map(
-            stub,
-            stub.saturating_add(stub_size),
-            &format!("{owner} trampoline/relay for {target:#x}"),
-        );
     }
 }

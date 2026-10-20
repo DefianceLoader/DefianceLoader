@@ -25,10 +25,14 @@ PLUGIN = pathlib.Path(os.environ.get(
     "MOVING_ACTIONS_ANIMATION_DLL",
     str(ROOT / "plugins/moving-actions-animation/target/release/defiance_plugin_moving_actions_animation.dll"),
 ))
+ASSET_DIR_GIVEN = bool(os.environ.get("MOVING_ACTIONS_ANIMATION_ASSET_DIR"))
 ASSETS = pathlib.Path(os.environ.get(
     "MOVING_ACTIONS_ANIMATION_ASSET_DIR",
     str(ROOT / "plugins/moving-actions-animation/assets"),
 ))
+# The plugin reads the same variable; without it, it looks beside the host
+# executable (<exe>/../mods/...), which here is the Python install.
+os.environ["MOVING_ACTIONS_ANIMATION_ASSET_DIR"] = str(ASSETS)
 PROFILES = {
     "gog-2026-09-14": ("eb8674f1d16595a3e9cf6a9ec0062735b1184976495d8d6ade36f7e2574e8aab",
                        (0x2C3900, 0x436260, 0x436460), 0x136880, 0x72B0D8, 0x72B370, 0x2C3DF0),
@@ -239,7 +243,7 @@ def main():
         path = ASSETS / name
         check(path.is_file(), f"missing animation asset: {path}")
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        if os.environ.get("MOVING_ACTIONS_ANIMATION_ASSET_DIR"):
+        if ASSET_DIR_GIVEN:
             import json
             provenance = json.loads((ASSETS.parent / "sources.json").read_text())
             check(provenance["outputs"][name] == digest,

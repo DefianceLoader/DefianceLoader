@@ -106,12 +106,15 @@ fn spans(payloads: &[Payload<'_>], size: usize) -> Result<(), String> {
     Ok(())
 }
 
+type ExportResolver<'a> = dyn Fn(&str, &str) -> Result<usize, String> + 'a;
+type UnitInitializer<'a> = dyn Fn(&Unit, &mut [u8]) -> Result<(), String> + 'a;
+
 fn linked(
     module: &Module<'_>,
     layout: &Layout,
     block: usize,
-    export: &dyn Fn(&str, &str) -> Result<usize, String>,
-    initialize: &dyn Fn(&Unit, &mut [u8]) -> Result<(), String>,
+    export: &ExportResolver<'_>,
+    initialize: &UnitInitializer<'_>,
 ) -> Result<(Vec<u8>, Vec<Placed>), String> {
     let mut code = vec![0; layout.bytes];
     code[..HEADER_BYTES].copy_from_slice(&layout.identity);
@@ -212,8 +215,8 @@ struct Prepared {
 /// never point into freed memory. `export` resolves addresses in the target.
 pub fn apply(
     modules: &[Module<'_>],
-    export: &dyn Fn(&str, &str) -> Result<usize, String>,
-    initialize: &dyn Fn(&Unit, &mut [u8]) -> Result<(), String>,
+    export: &ExportResolver<'_>,
+    initialize: &UnitInitializer<'_>,
 ) -> Result<&'static str, String> {
     let first = modules.first().ok_or("no modules to patch")?;
     let pid = first.target.process_id;

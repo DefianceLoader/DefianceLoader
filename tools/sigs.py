@@ -14,6 +14,11 @@ matches exactly once in the module's code.
     python tools/sigs.py        check every signature against the GOG DLLs it
                                 was built from, and find it in each other build
                                 kept in bin/<store>/
+
+This stays in Python while `defiance-sig` (`tools/sig`) covers the same masking
+for plugin authors: the payload pipeline (`tools/payload.py`,
+`tools/variant.py`, `tools/builddiff.py`) imports `Module` and its signatures
+in-process, and `tools/stamp.py` hashes this file as an assembly input.
 """
 import re, sys
 import builds
@@ -28,6 +33,9 @@ MIN_BYTES = 24
 
 
 class Module:
+    # The longest window `signature` grows to.
+    limit = MAX_BYTES
+
     def __init__(self, path):
         self.functions = Image(path)                       # for .pdata bounds
         self.pe = self.functions.pe
@@ -95,8 +103,8 @@ class Module:
                     return insns[a].address, pattern, mask
                 if insns[a].address not in found:
                     raise SystemExit(f"the signature for {rva:#x} does not match its own site")
-            if len(pattern) > MAX_BYTES:
-                raise SystemExit(f"no unique signature for {rva:#x} within {MAX_BYTES} bytes")
+            if len(pattern) > self.limit:
+                raise SystemExit(f"no unique signature for {rva:#x} within {self.limit} bytes")
             if b + 1 < len(insns):
                 b += 1
             elif a > 0:

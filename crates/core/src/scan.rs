@@ -9,6 +9,7 @@
 //! become ambiguous in memory.
 
 use super::pattern::parse;
+pub use defiance_sites::scan::scan;
 
 /// One site's signature: its bytes, `None` where a field encodes a distance
 /// to other code, the window's rva in the build the patch was written for,
@@ -46,43 +47,6 @@ impl Site {
     pub fn from_text(name: impl Into<String>, rva: usize, text: &str) -> Result<Self, String> {
         Ok(Self::new(name, rva, 0, parse(text)?))
     }
-}
-
-/// Every offset in `image` where `pattern` occurs. The first fixed byte is
-/// skipped to, one candidate at a time, so wildcards at the front cost nothing.
-pub fn scan(image: &[u8], pattern: &[Option<u8>]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let Some((lead, first)) = pattern
-        .iter()
-        .enumerate()
-        .find_map(|(i, b)| b.map(|b| (i, b)))
-    else {
-        return out;
-    };
-    if image.len() < pattern.len() {
-        return out;
-    }
-    let last = image.len() - pattern.len();
-    let mut at = 0;
-    while at <= last {
-        let Some(skip) = image[at + lead..=last + lead]
-            .iter()
-            .position(|&b| b == first)
-        else {
-            break;
-        };
-        let start = at + skip;
-        let window = &image[start..start + pattern.len()];
-        if pattern
-            .iter()
-            .zip(window)
-            .all(|(p, &b)| p.map_or(true, |p| p == b))
-        {
-            out.push(start);
-        }
-        at = start + 1;
-    }
-    out
 }
 
 /// The window in `image` that comes nearest to `pattern`, and the offsets
@@ -210,10 +174,10 @@ impl Moves {
 
     /// `find` with the scan supplied, for trying many sets of sites that
     /// share patterns against one image without scanning it twice for one.
-    pub fn find_by<'a>(
-        sites: &'a [Site],
+    pub fn find_by(
+        sites: &[Site],
         mut scan: impl FnMut(&[Option<u8>]) -> Vec<usize>,
-    ) -> Result<Self, (String, Option<&'a Site>)> {
+    ) -> Result<Self, (String, Option<&Site>)> {
         let mut deltas = Vec::new();
         for site in sites {
             match scan(&site.pattern).as_slice() {
@@ -293,15 +257,6 @@ impl Moves {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pattern::parse;
-
-    #[test]
-    fn finds_only_where_the_fixed_bytes_are() {
-        let image = [0x00, 0x48, 0x8b, 0x11, 0x48, 0x8b, 0x22];
-        assert_eq!(scan(&image, &parse("488b").unwrap()), vec![1, 4]);
-        assert_eq!(scan(&image, &parse("488b11").unwrap()), vec![1]);
-        assert!(scan(&image, &parse("488b33").unwrap()).is_empty());
-    }
 
     #[test]
     fn an_ambiguous_site_is_refused() {

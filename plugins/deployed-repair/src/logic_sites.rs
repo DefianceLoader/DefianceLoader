@@ -1,7 +1,7 @@
 //! RTTI-anchored logic.dll sites for self-repair and its synchronous stop path.
 
-use defiance_core::pattern;
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::pattern;
+use defiance_sites::{sig, Image, Signature};
 
 const SELF_REPAIR_ORDER: &str = ".?AVAiSelfRepairOrder@Leonardo@@";
 const TRANSPORT_HELPER: &str = ".?AVTransportHelper@Leonardo@@";

@@ -117,10 +117,14 @@ ammo_panel_done:
 ; the target with enabled ammunition (ai_can_attack(kind, 1), game+355d90),
 ; but chose the recipients with ai_can_attack(kind, 0), or not at all
 ; (game+356840): a unit whose every weapon is disabled still took the order
-; and fired the round already chambered, then stopped. Require (kind, 1) of
-; each recipient too. rcx is the recipient's AI, rsi the command; a point
-; target (no entity at +130) keeps the native test. The kind is read as the
-; cursor reads it: target entity -> facets (vt+b0) +18 -> vt+68.
+; and fired the round already chambered, then stopped. Keep a recipient that
+; can attack the target with enabled ammunition, or that has enabled
+; ammunition for any kind (ai_can_attack(0xffffe7ff, 1), the order button's
+; kinds): a forced attack on a kind its ammo_class leaves out
+; (ammunitions.xml) is the player's call, as in the stock game. rcx is the
+; recipient's AI, rsi the command; a point target (no entity at +130) keeps
+; the native test. The kind is read as the cursor reads it: target entity ->
+; facets (vt+b0) +18 -> vt+68.
 attack_recipient:
     sub rsp, 0x30
     mov qword ptr [rsp + 0x20], rcx
@@ -146,6 +150,13 @@ attack_recipient:
     mov edx, eax
     mov rcx, qword ptr [rsp + 0x20]
     mov rax, qword ptr [rcx]
+    mov r8b, 1
+    call qword ptr [rax + {ai_can_attack}]    ; vt:logic/SquadAiFacet@Leonardo
+    test al, al
+    jnz attack_recipient_done
+    mov rcx, qword ptr [rsp + 0x20]
+    mov rax, qword ptr [rcx]
+    mov edx, 0xffffe7ff
     mov r8b, 1
     call qword ptr [rax + {ai_can_attack}]    ; vt:logic/SquadAiFacet@Leonardo
     jmp attack_recipient_done

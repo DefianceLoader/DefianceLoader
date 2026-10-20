@@ -42,6 +42,7 @@ mod plugin_log;
 mod proxy;
 mod proxy_generated;
 mod reload;
+mod reporter;
 mod resolve;
 mod rtti;
 mod services;
@@ -154,6 +155,12 @@ pub mod test_host {
 /// manifest and the runtime registry cannot drift apart.
 pub fn builtin_manifests() -> Vec<(String, String)> {
     manifest::builtin_manifests()
+}
+
+/// Tooling surface: the JSON Schema for sidecar manifests, generated from
+/// the parser's own limits. Used by `manifest-gen --schema`.
+pub fn manifest_schema() -> String {
+    manifest::json_schema()
 }
 
 /// Parse `text` as the sidecar manifest of the DLL basename `dll`, as

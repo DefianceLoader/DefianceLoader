@@ -74,7 +74,7 @@ pub(super) unsafe fn start(api: *const Api) -> i32 {
     if api.abi_version != defiance_api::ABI_VERSION || api.reserved != 0 {
         return 1;
     }
-    let Some(capture) = (unsafe { defiance_feature_sdk::services::trace_capture() }) else {
+    let Some(capture) = (unsafe { defiance_plugin::services::trace_capture() }) else {
         log(
             api,
             defiance_api::LOG_ERROR,
@@ -82,7 +82,7 @@ pub(super) unsafe fn start(api: *const Api) -> i32 {
         );
         return 1;
     };
-    let path = match unsafe { defiance_feature_sdk::string(api, ID, "probe_file") }
+    let path = match unsafe { defiance_plugin::string(api, ID, "probe_file") }
         .map_err(|e| e.to_string())
         .and_then(|text| probe_path(&text))
     {
@@ -371,7 +371,8 @@ fn run(api: &Api, capture: &TraceCaptureV1, session: u64, path: &Path, stopping:
                 if bytes.is_none() && !missing {
                     log(
                         api,
-                        defiance_api::LOG_WARN,
+                        // No probe file is the normal, idle state.
+                        defiance_api::LOG_INFO,
                         &format!("probe file missing: {}; no probes armed", path.display()),
                     );
                 }

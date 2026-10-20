@@ -10,7 +10,7 @@ license = "MIT OR Apache-2.0"
 crate-type = ["cdylib"]
 
 [dependencies]
-defiance-api = { path = "../../../crates/api" }
+defiance-plugin = { path = "../../../crates/plugin" }
 
 [profile.release]
 panic = "abort"

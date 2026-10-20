@@ -285,7 +285,7 @@ fn sha256(value: &Value, at: &str) -> Result<String, String> {
 
 fn string_signature(value: &Value, at: &str) -> Result<String, String> {
     let signature = text(value, at)?;
-    let pattern = defiance_core::pattern::parse(&signature).map_err(|e| format!("{at}: {e}"))?;
+    let pattern = defiance_sites::pattern::parse(&signature).map_err(|e| format!("{at}: {e}"))?;
     if pattern.len() > 128 {
         return Err(format!("{at}: signature may contain at most 128 bytes"));
     }
@@ -444,7 +444,7 @@ fn parse_probe(value: &Value, index: usize) -> Result<Option<Probe>, String> {
         return Err(format!("{at}: `site_offset` requires a signature"));
     }
     if let Some(signature) = &probe.signature {
-        let length = defiance_core::pattern::parse(signature)
+        let length = defiance_sites::pattern::parse(signature)
             .map_err(|e| format!("{at}.signature: {e}"))?
             .len();
         // find_pattern_at returns the match start plus this offset. The offset
@@ -494,7 +494,7 @@ fn parse_probe(value: &Value, index: usize) -> Result<Option<Probe>, String> {
     }
     if probe.mode == Mode::Census {
         let caller = probe.fields.iter().find(|field| field.name == "caller");
-        if caller.map_or(true, |field| field.spec.kind != TRACE_U64) {
+        if caller.is_none_or(|field| field.spec.kind != TRACE_U64) {
             return Err(format!(
                 "{at}: census mode requires a readable u64 field named `caller`"
             ));

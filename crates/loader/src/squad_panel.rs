@@ -219,10 +219,7 @@ fn dispatch(panel: *mut c_void) {
         if state.feed_owner.is_none() {
             return;
         }
-        (
-            state.subscriptions.iter().cloned().collect::<Vec<_>>(),
-            state.plan_order.clone(),
-        )
+        (state.subscriptions.to_vec(), state.plan_order.clone())
     };
     subscriptions.sort_by_key(|s| {
         (
@@ -384,7 +381,8 @@ mod tests {
 
     static SERIAL: Mutex<()> = Mutex::new(());
     static SEEN: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-    static BLOCK: OnceLock<Mutex<Option<(Arc<Barrier>, Arc<Barrier>)>>> = OnceLock::new();
+    type DispatchBarriers = (Arc<Barrier>, Arc<Barrier>);
+    static BLOCK: OnceLock<Mutex<Option<DispatchBarriers>>> = OnceLock::new();
     static SELF_TOKEN: AtomicU64 = AtomicU64::new(0);
     static STOPPED: AtomicU64 = AtomicU64::new(0);
 
@@ -469,7 +467,12 @@ mod tests {
         let a_owner = 0x5102;
         let b_owner = 0x5103;
         setup_core(core_owner, true);
-        let failed = subscribe_consumer(a_owner, "test.a", Some(record), 1usize as *mut c_void);
+        let failed = subscribe_consumer(
+            a_owner,
+            "test.a",
+            Some(record),
+            std::ptr::dangling_mut::<c_void>(),
+        );
         crate::services::finish(a_owner, false);
         let b = subscribe_consumer(b_owner, "test.b", Some(record), 2usize as *mut c_void);
         crate::services::finish(b_owner, true);
@@ -495,7 +498,7 @@ mod tests {
             },
         ];
         set_plan_order(&nodes, &[0, 1]);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert_eq!(*SEEN.lock().unwrap(), [2]);
         assert_eq!(unsubscribe(failed), 1);
         assert_eq!(unsubscribe(b), 0);
@@ -529,11 +532,11 @@ mod tests {
         let release = Arc::new(Barrier::new(2));
         *BLOCK.get_or_init(|| Mutex::new(None)).lock().unwrap() =
             Some((entered.clone(), release.clone()));
-        let thread = std::thread::spawn(|| dispatch(1usize as *mut c_void));
+        let thread = std::thread::spawn(|| dispatch(std::ptr::dangling_mut::<c_void>()));
         entered.wait();
         assert_eq!(unsubscribe(token), 2);
         assert!(!retire_owner(core_owner));
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         release.wait();
         thread.join().unwrap();
         assert_eq!(unsubscribe(token), 0);
@@ -599,7 +602,7 @@ mod tests {
             },
         ];
         set_plan_order(&nodes, &[0, 1]);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert_eq!(*SEEN.lock().unwrap(), [10, 11, 20]);
         SEEN.lock().unwrap().clear();
         assert_eq!(unsubscribe(a0), 0);
@@ -615,7 +618,7 @@ mod tests {
         crate::services::finish(a_reload_owner, true);
         activate_owner(a_reload_owner);
         set_plan_order(&nodes, &[0, 1]);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert_eq!(*SEEN.lock().unwrap(), [12, 13, 20]);
         assert_eq!(unsubscribe(a0), 0);
         assert_eq!(unsubscribe(a1), 0);
@@ -637,13 +640,13 @@ mod tests {
             30usize as *mut c_void,
         );
         crate::services::finish(consumer, true);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert!(SEEN.lock().unwrap().is_empty());
         activate_owner(core_owner);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert!(SEEN.lock().unwrap().is_empty());
         activate_owner(consumer);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert_eq!(*SEEN.lock().unwrap(), [30]);
         assert_eq!(unsubscribe(nested_token), 0);
 
@@ -658,7 +661,7 @@ mod tests {
         activate_owner(self_owner);
         SELF_TOKEN.store(self_token, Ordering::Release);
         SEEN.lock().unwrap().clear();
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert_eq!(*SEEN.lock().unwrap(), [31]);
         assert_eq!(unsubscribe(self_token), 0);
         assert_eq!(unsubscribe(self_token), 1);
@@ -683,7 +686,7 @@ mod tests {
 
         begin(0x5603, "defiance.core");
         finish(0x5603, false);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert_eq!(*SEEN.lock().unwrap(), [56]);
         assert_eq!(unsubscribe(token), 0);
         clear(consumer, core_owner);
@@ -765,7 +768,7 @@ mod tests {
         let release = Arc::new(Barrier::new(2));
         *BLOCK.get_or_init(|| Mutex::new(None)).lock().unwrap() =
             Some((entered.clone(), release.clone()));
-        let thread = std::thread::spawn(|| dispatch(1usize as *mut c_void));
+        let thread = std::thread::spawn(|| dispatch(std::ptr::dangling_mut::<c_void>()));
         entered.wait();
         assert_eq!(
             crate::lifecycle::unload(owner, true).err(),
@@ -818,7 +821,7 @@ mod tests {
             Some(crate::lifecycle::UnloadError::Busy)
         );
         assert_eq!(STOPPED.load(Ordering::Acquire), 0);
-        dispatch(1usize as *mut c_void);
+        dispatch(std::ptr::dangling_mut::<c_void>());
         assert_eq!(*SEEN.lock().unwrap(), [58]);
         assert_eq!(unsubscribe(token), 0);
         crate::lifecycle::forget(owner);

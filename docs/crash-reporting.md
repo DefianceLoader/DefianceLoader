@@ -20,6 +20,19 @@ were doing, the game edition/version, and steps to reproduce. Dumps contain
 process memory and may contain personal data; share them privately with someone
 you trust. Session files may contain paths and settings from third-party plugins.
 
+## The game's own crash reporter
+
+After a crash the game normally opens its bug reporter, which offers to send the
+report to the game's developers. With the loader installed, that window is
+replaced by a notice: the game's code was changed in memory, so the crash is most
+likely a mod's, and it should go to the mod's author rather than the game's
+developers. Choosing **Yes** opens the report folder with this run's
+`.crash.txt` selected. The log records `game crash reporter replaced by a
+modded-game notice` at startup, or why the reporter was left in place.
+
+Only the post-crash window is replaced. The report button on the main menu,
+which a player opens on purpose, is unchanged.
+
 Reports explicitly labeled **first-chance** record an exception in registered
 plugin DLLs, assembly payloads, or hook/relay ranges. A later game handler may
 recover; such a report alone does not prove the game terminated. This observer
@@ -74,16 +87,32 @@ installation; optimized builds still omit some locals or inline frames.
 
 ## Plugin authors
 
-Rust plugins using the feature SDK can export
-`defiance_feature_sdk::crash_handshake!();` once per DLL. The loader discovers
-`defiance_plugin_crash_v1` after identity/ABI validation and before initialization,
-and supplies a process-lifetime callback with signature
-`unsafe extern "C" fn(message: *const u8, length: usize)`. The handshake returns
-void and does not change ABI 5. The bytes are borrowed for the synchronous call;
-the callback reads at most 4096 bytes. The SDK formats at most 2048 bytes without
-allocating in the panic hook. Install this only once; it replaces that DLL's
-default panic hook. Old loaders ignore the optional export. Third-party plugins
-can still be diagnosed from native exceptions without opting into Rust reporting.
+A plugin can export `defiance_plugin_crash_v1` to report its own fatal errors.
+The loader discovers it after loading the DLL and before the services handshake
+and initialization, only while crash capture is active, and supplies a
+process-lifetime callback: C `DefianceCrashReportFnV1` in `defiance.h`, Rust
+`defiance_api::CrashReportFnV1`, both
+`(const uint8_t *message, size_t length)`. Calling it writes the message to the
+crash report and captures a dump of the calling thread, then returns. The
+export returns void and does not change ABI 5. The bytes are borrowed for the
+synchronous call; the callback reads at most 4096 bytes. Old loaders ignore the
+optional export.
+
+```c
+static DefianceCrashReportFnV1 crash_report;
+__declspec(dllexport) void defiance_plugin_crash_v1(DefianceCrashReportFnV1 report) {
+    crash_report = report;
+}
+/* In a fatal-error path, without allocating or taking locks: */
+static const char message[] = "my plugin: invariant broken";
+if (crash_report) crash_report((const uint8_t *)message, sizeof message - 1);
+```
+
+Rust plugins export it with `defiance_plugin::crash_handshake!();` once per
+DLL. The macro installs a panic hook that formats at most 2048 bytes without
+allocating and reports them; it replaces that DLL's default panic hook, since
+each DLL has its own Rust panic runtime. Plugins that do not export it can
+still be diagnosed from native exceptions.
 
 ## Reliability limits and tests
 

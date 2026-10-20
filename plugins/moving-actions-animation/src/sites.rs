@@ -7,7 +7,7 @@
 //! compare against are the primary vtables of their RTTI classes. Each must
 //! resolve to exactly one place, so a build where any site moved or changed
 //! shape resolves to an error and the plugin hooks nothing.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 /// The logic.dll sites, as rvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

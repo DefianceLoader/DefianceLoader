@@ -9,7 +9,7 @@
 //! resolve to exactly one place and every hooked entry must start with the
 //! bytes its hook relocates, so a build where any site moved or changed shape
 //! resolves to an error and the plugin writes nothing.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 /// The game.dll sites, as rvas, and the class offsets the plugin reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -267,14 +267,14 @@ pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
     let vehicle = image.primary_vtable(VEHICLE)?;
     let slider = image.primary_vtable(SLIDER)?;
     let slider_ctrl = image.primary_vtable(SLIDER_CTRL)?;
-    let slot = |vtable: &defiance_core::rtti::Vtable, class: &str, slot: usize| {
+    let slot = |vtable: &defiance_sites::rtti::Vtable, class: &str, slot: usize| {
         vtable
             .methods
             .get(slot)
             .copied()
             .ok_or_else(|| format!("{class} has no method {slot}"))
     };
-    let refresh_of = |vtable: &defiance_core::rtti::Vtable, class: &str| {
+    let refresh_of = |vtable: &defiance_sites::rtti::Vtable, class: &str| {
         let wrapper = slot(vtable, class, 7)?;
         image.expect(
             &format!("{class} refresh wrapper"),
@@ -802,7 +802,7 @@ mod tests {
                 let before = &mapped.image[rva..rva + len];
                 assert!(len >= 14, "{build} {name}");
                 assert!(
-                    defiance_core::decode::validate_copy(before).is_ok(),
+                    defiance_sites::decode::validate_copy(before).is_ok(),
                     "{build} {name}"
                 );
             }

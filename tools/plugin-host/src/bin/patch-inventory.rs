@@ -16,10 +16,11 @@ extern "system" {
 
 const DONT_RESOLVE_DLL_REFERENCES: u32 = 1;
 
-/// The game modules plugins write to. `logic` and `game` are required; the
+/// The game modules plugins use. `logic` and `game` are required; the
 /// renderer (`world2`) and engine (`galileo`) modules, which only Core
-/// patches, are mapped when they are beside this executable.
-const MODULES: [&str; 4] = ["logic", "game", "world2", "galileo"];
+/// patches, and `platform`, whose exports plugins only read, are mapped when
+/// they are beside this executable.
+const MODULES: [&str; 5] = ["logic", "game", "world2", "galileo", "platform"];
 
 /// `text` as a JSON string literal.
 fn quoted(text: &str) -> String {

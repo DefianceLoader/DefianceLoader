@@ -12,7 +12,7 @@
 //! plugin replaces, so a build where the check moved or changed shape resolves
 //! to an error and the plugin writes nothing.
 use crate::BEFORE;
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 /// `jnz +0x11; mov dword [rbx+0x38], 0x30; mov [rbx+0x28], rdi;
 /// mov byte [rbx+0x18], 1; jmp +0xc; mov qword [rbx+0x28], 0`.

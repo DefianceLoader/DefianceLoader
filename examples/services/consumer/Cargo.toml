@@ -7,6 +7,5 @@ edition = "2021"
 name = "defiance_example_counter_user"
 crate-type = ["cdylib"]
 [dependencies]
-defiance-api = { path = "../../../crates/api" }
-defiance-feature-sdk = { path = "../../../crates/feature-sdk" }
+defiance-plugin = { path = "../../../crates/plugin" }
 example-counter-contract = { path = "../contract" }

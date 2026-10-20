@@ -2,9 +2,10 @@
 
 The stubs end in a jump back into game.dll through an imm64 the injector
 fills. Here those fixups are pointed at stubs of the test's own making: the
-two resume targets at a `ret`, and the row resolver at one that hands back a
-planted entity. That exercises squad_of, the Ctrl branch of the single click,
-and the whole double-click path without game.dll being involved.
+resume targets at stubs that unwind and report, and the row resolver at one
+that hands back a planted entity. That exercises squad_of, the Ctrl branch of
+the single click, and the whole double-click path without game.dll being
+involved.
 """
 import ctypes, pathlib, struct, sys
 from ctypes import wintypes
@@ -87,19 +88,41 @@ ctypes.memmove(block, code, len(code))
 
 poke(block, code.index(struct.pack("<Q", 0xaaaaaaaaaaaaaaad)), blob(asm("xor eax, eax; ret")))
 
-# the fixups: both resume targets just return, the resolver hands back a planted
-# entity so the double-click path can be driven
-# The single click jumps back with the frame already unwound, so a bare ret
-# stands in. The double click jumps back into the middle of its own frame, so
-# its stand-in has to carry fn_1f4200's epilogue.
+# the fixups: the resolver hands back a planted entity so the double-click path
+# can be driven. The single click jumps back with the frame already unwound, so
+# a bare ret stands in. The double click jumps back into the middle of its own
+# frame, so its stand-ins carry fn_1f4200's epilogue: the empty row returns
+# NULL, and the camera code returns the entity it would centre on (rsi) and
+# restores the rbx the stub saved.
 RESUME_SINGLE = blob(asm("ret"))
-RESUME_DOUBLE = blob(asm("add rsp, 0x40; pop rdi; ret"))
+RESUME_EMPTY = blob(asm("mov rsi, qword ptr [rsp + 0x58]; add rsp, 0x40; pop rdi; ret"))
+RESUME_CAMERA = blob(asm("mov rax, rsi; mov rbx, qword ptr [rsp + 0x50]; "
+                         "mov rsi, qword ptr [rsp + 0x58]; add rsp, 0x40; pop rdi; ret"))
 RESOLVED = scratch(8)
 RESOLVER = blob(asm(f"mov rax, {RESOLVED}; mov rax, qword ptr [rax]; ret"))
-for n, target in ((1, RESUME_SINGLE), (2, RESOLVER), (3, RESUME_DOUBLE)):
-    at = code.find(struct.pack("<Q", 0xaaaaaaaaaaaaaaa0 + n))
-    assert at >= 0, f"fixup {n} not found"
+for placeholder, target in ((0xaaaaaaaaaaaaaaa1, RESUME_SINGLE), (0xaaaaaaaaaaaaaaa2, RESOLVER),
+                            (0xaaaaaaaaaaaaaaa3, RESUME_EMPTY), (0xaaaaaaaaaaaaaac7, RESUME_CAMERA)):
+    at = code.find(struct.pack("<Q", placeholder))
+    assert at >= 0, f"fixup {placeholder:#x} not found"
     ctypes.memmove(block + at, struct.pack("<Q", target), 8)
+
+# The panel fn_1f4200 is handed: +0x148 is the utils object whose vt+0x700,
+# given +0x140, returns the selection manager. The manager counts its clears
+# (vt+0x98) and records what it selects (vt+0x60).
+UTILS_ARG, CLEARS, PICKED = scratch(8), scratch(8), scratch(8)
+panel_manager_vt = scratch(0x100)
+poke(panel_manager_vt, 0x98, blob(asm(f"mov rax, {CLEARS}; inc qword ptr [rax]; ret")))
+poke(panel_manager_vt, 0x60, blob(asm(f"mov rax, {PICKED}; mov qword ptr [rax], rdx; ret")))
+panel_manager = scratch(0x20)
+poke(panel_manager, 0, panel_manager_vt)
+utils_vt = scratch(0x800)
+poke(utils_vt, 0x700, blob(asm(f"mov rax, {UTILS_ARG}; mov qword ptr [rax], rdx; "
+                               f"mov rax, {panel_manager}; ret")))
+utils = scratch(0x20)
+poke(utils, 0, utils_vt)
+PANEL = scratch(0x150)
+poke(PANEL, 0x140, 0x5150)
+poke(PANEL, 0x148, utils)
 
 SINGLE = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int)(
     block + labels["single_click"])
@@ -107,6 +130,18 @@ DOUBLE = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(block + labels["doub
 SQUAD_OF = ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_void_p)(block + labels["squad_of"])
 
 failures = 0
+
+
+def double(resolved):
+    """Double-click a row that resolves to `resolved`; returns what the camera
+    would centre on, what was selected, how many clears ran, and what the
+    utils lookup was given."""
+    for slot in (UTILS_ARG, CLEARS, PICKED):
+        poke(slot, 0, 0)
+    poke(RESOLVED, 0, resolved)
+    shown = DOUBLE(PANEL) or 0
+    value = lambda slot: ctypes.c_uint64.from_address(slot).value
+    return shown, value(PICKED), value(CLEARS), value(UTILS_ARG)
 
 
 def check(label, got, want, names=None):
@@ -171,14 +206,18 @@ check("an entity with no squad is left alone",
       int.from_bytes((ctypes.c_char * 8).from_address(CAPTURE).raw, "little"), standalone,
       {standalone: "the entity"})
 
-print("\n== the double click always expands\n")
-ctypes.memmove(RESOLVED, struct.pack("<Q", member), 8)
-check("it expands whatever the resolver found", DOUBLE(None) or 0, squad, names)
-ctypes.memmove(RESOLVED, struct.pack("<Q", 0), 8)
-check("nothing under the cursor stays nothing", DOUBLE(None) or 0, 0, names)
-ctypes.memmove(RESOLVED, struct.pack("<Q", standalone), 8)
-check("an entity with no squad is left alone", DOUBLE(None) or 0, standalone,
-      {standalone: "the entity"})
+print("\n== the double click selects the squad and shows the soldier\n")
+shown, picked, clears, arg = double(member)
+check("the squad is selected", picked, squad, names)
+check("the selection is cleared once first", clears, 1)
+check("the manager is looked up with the panel's +0x140", arg, 0x5150)
+check("the camera centres on the soldier", shown, member, names)
+shown, picked, clears, arg = double(0)
+check("nothing under the cursor selects nothing", (picked, clears), (0, 0))
+check("nothing under the cursor stays nothing", shown, 0, names)
+shown, picked, _, _ = double(standalone)
+check("an entity with no squad is selected as is", picked, standalone, {standalone: "the entity"})
+check("and the camera centres on it", shown, standalone, {standalone: "the entity"})
 
 print("\n== the world cursor's plain select expands, and Ctrl keeps the one\n")
 RESUME_WORLD = blob(asm("ret"))
@@ -319,16 +358,24 @@ for label, clicked, expected in [("soldier", member, member),
     check(f"double-click {label}: correct type reference",
           ctypes.c_uint64.from_address(SEL).value, expected)
 
-print("\n== Ctrl never expands icon gestures\n")
+print("\n== Ctrl toggles army squad rows whole and keeps the one soldier\n")
+row = member_of(squad)
+poke(ctypes.c_uint64.from_address(row).value, 0x98,
+     blob(asm("mov eax, 0x10; and eax, edx; ret")))
+SINGLE(None, row, 1)
+check("Ctrl+click on a squad row toggles the squad",
+      ctypes.c_uint64.from_address(CAPTURE).value, squad, {squad: "the squad", row: "the row"})
 icon = entity()
 poke(ctypes.c_uint64.from_address(icon).value, 0x98,
      blob(asm("mov eax, 0x10; and eax, edx; ret")))
-poke(CAPTURE, 0, 0x1234)
 SINGLE(None, icon, 1)
-check("Ctrl army squad row never reaches selection", ctypes.c_uint64.from_address(CAPTURE).value, 0x1234)
+check("a squad row with no squad behind it toggles itself",
+      ctypes.c_uint64.from_address(CAPTURE).value, icon, {icon: "the row"})
 poke(block, key_slot, blob(asm("mov eax, 0x8000; ret")))
-poke(RESOLVED, 0, member)
-check("Ctrl army double-click is ignored", DOUBLE(None) or 0, 0)
+shown, picked, clears, _ = double(member)
+check("Ctrl+double-click selects the one soldier", picked, member, names)
+check("after one clear", clears, 1)
+check("and the camera centres on them", shown, member, names)
 for clicked in (member, icon):
     poke(SEL, 0, 0x1234)
     WORLD_DOUBLE(type_manager, clicked)

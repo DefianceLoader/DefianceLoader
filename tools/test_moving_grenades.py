@@ -631,6 +631,63 @@ def main():
     check(init(None) != 0 and not hooks, "null API should be refused")
     wrong = Api.from_buffer_copy(api); wrong.abi_version = 4
     check(init(C.byref(wrong)) != 0 and not hooks, "wrong ABI should be refused")
+
+    # Core's game-symbols service: the catalog names this plugin asks for,
+    # read from the stock image. symbol_status stands in for Core's refusals.
+    class GameSymbol(C.Structure):
+        _fields_ = [("module", C.c_char_p), ("build", C.c_char_p), ("rva", C.c_size_t),
+                    ("address", C.c_size_t), ("expected", C.c_void_p), ("expected_len", C.c_size_t),
+                    ("span", C.c_uint32), ("flags", C.c_uint32)]
+    symbols = {
+        (b"strong reference copy", 1): COPYREF,
+        (b"strong reference release", 1): RELEASE_REF,
+        (b"junction bind", 1): BIND_OBJECT,
+        (b"move order factory", 1): MOVE_ORDER_FACTORY,
+        (b"ai facet update", 2): SITES[15],
+        (b"animation action queue", 2): SITES[3],
+    }
+    symbol_bytes = {rva: C.create_string_buffer(C.string_at(base + rva, 16), 16) for rva in symbols.values()}
+    KEEP.append(symbol_bytes)
+    symbol_status = 0
+
+    @C.CFUNCTYPE(C.c_uint32, C.c_char_p, C.c_uint32, C.c_uint32, C.POINTER(GameSymbol))
+    def resolve_symbol(name, abi, use, out):
+        if symbol_status:
+            return symbol_status
+        rva = symbols.get((name, use)) if abi == 1 else None
+        if rva is None:
+            return 5
+        out[0] = GameSymbol(b"logic.dll", BUILD_NAME.replace("-", "/", 1).encode(), rva, base + rva,
+                            C.addressof(symbol_bytes[rva]), 16, 0, 1)
+        return 0
+    symbols_table = (C.c_void_p * 1)(C.cast(resolve_symbol, C.c_void_p))
+
+    @C.CFUNCTYPE(C.c_void_p, C.c_char_p, C.c_char_p, C.c_uint32, C.c_size_t)
+    def query(provider, name, version, size):
+        if (provider, name, version, size) == (b"defiance.core", b"game-symbols", 1, 8):
+            return C.addressof(symbols_table)
+        return None
+    KEEP.extend((resolve_symbol, query, symbols_table))
+
+    class Services(C.Structure):
+        _fields_ = [("version", C.c_uint32), ("size", C.c_uint32), ("register", C.c_void_p), ("query", C.c_void_p)]
+    services = Services(1, 24, 0, C.cast(query, C.c_void_p))
+
+    def refused_as_unsupported(label):
+        logs.clear()
+        check(init(C.byref(api)) == 0 and not hooks, f"{label}: hooked {hooks}")
+        check(any(level == 1 and text.startswith("grenade movement fix: not a supported build (")
+                  for level, text in logs), f"{label}: refusal was not reported: {logs}")
+    # Without Core's catalog, or when Core refuses a name (unsupported build,
+    # altered or ambiguous bytes, an ABI or use it does not publish), the
+    # plugin hooks nothing.
+    refused_as_unsupported("missing game-symbols service")
+    lib.defiance_plugin_services.argtypes = [C.POINTER(Services)]
+    check(lib.defiance_plugin_services(C.byref(services)) == 0, "services handshake refused")
+    for symbol_status in (2, 3, 4, 5):
+        refused_as_unsupported(f"catalog status {symbol_status}")
+    symbol_status = 0
+    logs.clear()
     # Changed bytes in the cancellation bounds check leave the build
     # unsupported: a warning and no hook.
     bounds = base + SITES[12] - 0x19 + 4

@@ -35,10 +35,10 @@ directory (normally `DefianceLoader/plugins`), then start the game. This package
 requires an installed DefianceLoader with ABI 5 support.
 
 The experiment is off by default. To enable it, set `enabled = true` in
-`[defiance.moving-actions]` in `DefianceLoader/config/infantry.ini` and
+`[defiance.moving-actions]` in `DefianceLoader/config/settings.ini` and
 restart. To disable it again, set
 `enabled = false` in `[defiance.moving-actions]` in
-`DefianceLoader/config/infantry.ini`, then restart; removing both plugin files
+`DefianceLoader/config/settings.ini`, then restart; removing both plugin files
 while the game is closed also disables it. The patch is process-local; the
 game's DLL files are not edited. The loader restores its owned bytes on unload
 or failed initialization. The manifest retains the loader's single-player guard.
@@ -108,3 +108,11 @@ mise exec -- python tools/test_moving_actions.py
 
 The native test uses mapped stock DLL copies and fabricated chassis state. It
 does not modify an installed game or claim to validate in-game animation.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| logic.dll | human_chassis_get_state_speed | byte patch | 0x2cb914, 0x2cb915, 0x2cb928 |

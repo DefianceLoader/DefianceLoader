@@ -45,6 +45,10 @@ struct Storage {
 /// The returned storage is retained for the module's lifetime because the C
 /// ABI has no release callback. Loader callers copy the declarations before
 /// `init`, so each invocation can reflect current build and config selection.
+///
+/// # Safety
+/// `api` must point to a readable `Api` for the duration of this call. The host
+/// callbacks it contains must remain valid while the returned contract is used.
 pub unsafe fn build(api: *const Api, patches: Vec<Patch>) -> *const PatchContractV1 {
     let Some(host) = (unsafe { api.as_ref() }) else {
         return core::ptr::null();

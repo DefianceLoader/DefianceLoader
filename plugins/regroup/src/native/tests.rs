@@ -297,6 +297,8 @@ unsafe extern "C" fn roster_original(_: usize, _: usize, _: usize) {
 }
 /// The fixtures' `SquadAiFacet` vtable.
 static MOCK_SQUAD_AI: OnceLock<usize> = OnceLock::new();
+/// The mocked `HumanAiFacet` vtable, which the fixtures' members carry.
+static MOCK_HUMAN_AI: OnceLock<usize> = OnceLock::new();
 fn setup() {
     unsafe extern "C" fn mock_selection(facet: *mut core::ffi::c_void) -> u8 {
         let facet = facet as usize;
@@ -320,8 +322,19 @@ fn setup() {
             core::ptr::null_mut()
         }
     }
-    static MOCK_FACETS: defiance_api::FacetsV1 = defiance_api::FacetsV1 {
+    /// Core's answer for the fixtures: the AI facet when its vtable is the
+    /// mocked `HumanAiFacet` one.
+    unsafe extern "C" fn mock_human_ai(e: *mut core::ffi::c_void) -> *mut core::ffi::c_void {
+        let ai = q(facets(e as usize), 0x28);
+        if ai != 0 && q(ai, 0) == *MOCK_HUMAN_AI.get().unwrap() {
+            ai as *mut core::ffi::c_void
+        } else {
+            core::ptr::null_mut()
+        }
+    }
+    static MOCK_FACETS: defiance_api::FacetsV2 = defiance_api::FacetsV2 {
         squad_ai: mock_squad_ai,
+        human_ai: mock_human_ai,
     };
     FACETS.get_or_init(|| &MOCK_FACETS);
     ADDRESSES.get_or_init(|| {
@@ -348,6 +361,7 @@ fn setup() {
         let mut table = Box::new([0usize; 128]);
         table[0x3b8 / 8] = holder as *const () as usize;
         MOCK_SQUAD_AI.get_or_init(|| Box::into_raw(table) as usize);
+        MOCK_HUMAN_AI.get_or_init(|| Box::into_raw(Box::new([0usize; 128])) as usize);
         v
     });
     EVENTS.with(|v| v.borrow_mut().clear());
@@ -405,6 +419,7 @@ unsafe fn source(world: usize, species: usize, picks: &[bool], base_ammo: usize)
     let mut members = vec![];
     for &picked in picks {
         let mai = alloc(0x300);
+        set(mai, 0, *MOCK_HUMAN_AI.get().unwrap());
         let (me, ms) = entity_with(mai, world);
         set(ms, 0x28, select);
         let gun = alloc(0x180);

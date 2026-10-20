@@ -4,7 +4,7 @@ use defiance_api::{
     Api, PatchContractV1, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN, PATCH_KIND_CALL,
     PATCH_KIND_ENTRY,
 };
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 use std::sync::atomic::Ordering;
 
 mod guard;
@@ -168,6 +168,8 @@ unsafe fn install(api: &Api, resolved: &Resolved) -> Result<(), InstallError> {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     let Some(api_ref) = api.as_ref() else {
         return core::ptr::null();
@@ -179,49 +181,49 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
         Ok(sites) => {
             #[allow(unused_mut)]
             let mut patches = vec![
-                defiance_feature_sdk::contract::Patch {
+                defiance_plugin::contract::Patch {
                     module: c"game.dll",
                     rva: sites.menu,
                     kind: PATCH_KIND_ENTRY,
                     before: sites::MENU_BEFORE.to_vec(),
                     after: None,
                 },
-                defiance_feature_sdk::contract::Patch {
+                defiance_plugin::contract::Patch {
                     module: c"game.dll",
                     rva: sites.helicopter.site,
                     kind: PATCH_KIND_ENTRY,
                     before: sites.helicopter.before().to_vec(),
                     after: None,
                 },
-                defiance_feature_sdk::contract::Patch {
+                defiance_plugin::contract::Patch {
                     module: c"logic.dll",
                     rva: sites.native.order,
                     kind: PATCH_KIND_ENTRY,
                     before: sites.native.order_before,
                     after: None,
                 },
-                defiance_feature_sdk::contract::Patch {
+                defiance_plugin::contract::Patch {
                     module: c"logic.dll",
                     rva: sites.native.stop,
                     kind: PATCH_KIND_CALL,
                     before: sites.native.stop_before,
                     after: None,
                 },
-                defiance_feature_sdk::contract::Patch {
+                defiance_plugin::contract::Patch {
                     module: c"logic.dll",
                     rva: sites.native.recharge,
                     kind: PATCH_KIND_ENTRY,
                     before: logic_sites::RECHARGE_BEFORE.to_vec(),
                     after: None,
                 },
-                defiance_feature_sdk::contract::Patch {
+                defiance_plugin::contract::Patch {
                     module: c"logic.dll",
                     rva: sites.native.sit_on_land,
                     kind: PATCH_KIND_ENTRY,
                     before: logic_sites::SIT_ON_LAND_BEFORE.to_vec(),
                     after: None,
                 },
-                defiance_feature_sdk::contract::Patch {
+                defiance_plugin::contract::Patch {
                     module: c"logic.dll",
                     rva: sites.position.site,
                     kind: PATCH_KIND_ENTRY,
@@ -231,7 +233,7 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
             ];
             // diagnostic: the intake hook is declared like the shipping ones.
             #[cfg(feature = "diagnostics")]
-            patches.push(defiance_feature_sdk::contract::Patch {
+            patches.push(defiance_plugin::contract::Patch {
                 module: c"logic.dll",
                 rva: sites.intake,
                 kind: PATCH_KIND_ENTRY,
@@ -243,7 +245,7 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
         Err(InstallError::UnsupportedBuild(_)) => Vec::new(),
         Err(InstallError::Failed(_)) => return core::ptr::null(),
     };
-    defiance_feature_sdk::contract::build(api, patches)
+    defiance_plugin::contract::build(api, patches)
 }
 
 unsafe extern "C" fn init(api: *const Api) -> i32 {
@@ -307,10 +309,13 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();
 
 #[cfg(feature = "parity-test")]
 #[no_mangle]
+/// # Safety
+/// `game` and `logic` must point to the declared readable image byte spans, and
+/// `output` must point to three writable `usize` values.
 pub unsafe extern "C" fn deployed_repair_test_resolve(
     game: *const u8,
     game_size: usize,

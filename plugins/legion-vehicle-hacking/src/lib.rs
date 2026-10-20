@@ -21,7 +21,7 @@ use core::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use defiance_api::{Api, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 
 mod sites;
 

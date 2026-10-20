@@ -157,7 +157,7 @@ unsafe fn entities(player: *mut c_void) -> Option<Vec<*mut c_void>> {
     let begin = unsafe { field(vector, 0) } as usize;
     let end = unsafe { field(vector, 8) } as usize;
     let bytes = end.checked_sub(begin)?;
-    if bytes % 8 != 0 || begin % 8 != 0 || (begin == 0 && bytes != 0) {
+    if bytes % 8 != 0 || !begin.is_multiple_of(8) || (begin == 0 && bytes != 0) {
         return None;
     }
     if bytes / 8 > MAX_ENTITIES {
@@ -249,6 +249,8 @@ mod tests {
 
     struct World {
         vtables: [Vec<usize>; 2],
+        // Fake entities point to these objects, so their heap addresses must stay stable.
+        #[allow(clippy::vec_box)]
         objects: Vec<Box<Object>>,
         vector: Box<[usize; 2]>,
         list: Vec<usize>,

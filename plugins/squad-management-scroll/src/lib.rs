@@ -1,10 +1,10 @@
 //! Opt-in, startup-only squad-management viewport. Never hot unload.
 use core::ffi::c_void;
 use defiance_api::{
-    Api, PatchContractV1, Plugin, ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN,
-    PATCH_KIND_ENTRY,
+    Api, PatchContractV1, Plugin, ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_WARN, PATCH_KIND_ENTRY,
 };
-use defiance_core::sites::{code_ranges, Image};
+use defiance_plugin::startup::Features;
+use defiance_sites::{code_ranges, Image};
 use std::sync::{
     atomic::{AtomicBool, AtomicPtr, Ordering},
     OnceLock,
@@ -14,7 +14,7 @@ mod sites;
 mod viewport;
 use sites::Sites;
 
-defiance_feature_sdk::service_handshake!();
+defiance_plugin::service_handshake!();
 
 static ENGINE: OnceLock<native::Engine> = OnceLock::new();
 static ORIGINAL_VEHICLE: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
@@ -45,7 +45,7 @@ unsafe fn resolve(api: &Api) -> Result<Resolved, InstallError> {
     }
     let size = (api.module_size)(base.cast());
     let mut image = core::slice::from_raw_parts(base, size).to_vec();
-    if let Some(original) = defiance_feature_sdk::services::original() {
+    if let Some(original) = defiance_plugin::services::original() {
         for (start, end) in code_ranges(&image) {
             let end = end.min(size);
             if start < end {
@@ -173,7 +173,7 @@ unsafe fn install(api: &Api) -> Result<(), InstallError> {
     // missing or invalid value refuses the plugin (before any write) rather
     // than silently becoming a default. The range check repeats the manifest's.
     let slots = |key: &str, range: core::ops::RangeInclusive<usize>| {
-        let value = defiance_feature_sdk::integer(api, "defiance.squad-management-scroll", key)
+        let value = defiance_plugin::integer(api, "defiance.squad-management-scroll", key)
             .map_err(|e| format!("{key}: {e}"))?;
         usize::try_from(value)
             .ok()
@@ -194,7 +194,7 @@ unsafe fn install(api: &Api) -> Result<(), InstallError> {
     // leaving the stock row and hiding its scrollbar. `fit_upgrades` sizes the
     // upgrade column to what the unit's type can hold.
     let flag = |key: &str| {
-        defiance_feature_sdk::boolean(api, "defiance.squad-management-scroll", key)
+        defiance_plugin::boolean(api, "defiance.squad-management-scroll", key)
             .map_err(|e| format!("{key}: {e}"))
     };
     let upgrades = flag("upgrades")?;
@@ -212,7 +212,7 @@ unsafe fn install(api: &Api) -> Result<(), InstallError> {
             vehicles,
         ))
         .map_err(|_| "already initialized")?;
-    let Some(refresh) = defiance_feature_sdk::services::squad_panel_refresh() else {
+    let Some(refresh) = defiance_plugin::services::squad_panel_refresh() else {
         return Err("Core squad panel refresh service is unavailable".into());
     };
     if (refresh.subscribe)(Some(native::panel_refresh), core::ptr::null_mut()) == 0 {
@@ -262,13 +262,18 @@ unsafe fn install(api: &Api) -> Result<(), InstallError> {
         applied.push((base + rva) as *mut c_void);
     }
     ACTIVE.store(true, Ordering::Release);
+    let mut features = Features::new("squad scrolling");
+    features.record("scrolling", true);
+    features.record("upgrades", upgrades);
+    features.record("fit_upgrades", fit_upgrades);
+    features.record("vehicles", vehicles);
+    features.log(api);
     log(
         api,
-        LOG_INFO,
+        LOG_DEBUG,
         &format!(
-            "squad scrolling installed: perk_slots={perk_slots}, upgrade_slots={upgrade_slots}, \
-             upgrades={upgrades}, fit_upgrades={fit_upgrades}, vehicles={vehicles}; training chooser scrolling; companion UI mod required; \
-             startup-only, no hot unload"
+            "squad scrolling: perk_slots={perk_slots}, upgrade_slots={upgrade_slots}; training chooser \
+             scrolling; companion UI mod required; startup-only, no hot unload"
         ),
     );
     Ok(())
@@ -291,23 +296,21 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
     let mut patches = vtable_patches(base, &sites)
         .into_iter()
         .map(|(at, before, _)| {
-            defiance_feature_sdk::contract::Patch::bytes(
-                c"game.dll",
-                at - base,
-                &before.to_le_bytes(),
-            )
+            defiance_plugin::contract::Patch::bytes(c"game.dll", at - base, &before.to_le_bytes())
         })
         .collect::<Vec<_>>();
-    patches.extend(entries.into_iter().map(|(rva, before, _)| {
-        defiance_feature_sdk::contract::Patch {
-            module: c"game.dll",
-            rva,
-            kind: PATCH_KIND_ENTRY,
-            before,
-            after: None,
-        }
-    }));
-    unsafe { defiance_feature_sdk::contract::build(api, patches) }
+    patches.extend(
+        entries
+            .into_iter()
+            .map(|(rva, before, _)| defiance_plugin::contract::Patch {
+                module: c"game.dll",
+                rva,
+                kind: PATCH_KIND_ENTRY,
+                before,
+                after: None,
+            }),
+    );
+    unsafe { defiance_plugin::contract::build(api, patches) }
 }
 
 unsafe extern "C" fn init(api: *const Api) -> i32 {
@@ -345,7 +348,9 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     unsafe { patch_contract(api) }
 }
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();

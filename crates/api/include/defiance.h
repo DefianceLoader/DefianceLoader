@@ -94,6 +94,16 @@ typedef struct DefiancePatchContractV1 {
 /* Optional export: const DefiancePatchContractV1 *fn(const DefianceApi *api). */
 typedef const DefiancePatchContractV1 *(*DefiancePatchContractFnV1)(const DefianceApi *api);
 
+/* Optional crash-report export, independent of ABI 5:
+ * __declspec(dllexport) void defiance_plugin_crash_v1(DefianceCrashReportFnV1 report);
+ * The loader calls it once after LoadLibrary, before the services handshake and
+ * init, and only when crash capture is active. report stays valid for the
+ * process lifetime: calling it writes message (UTF-8, borrowed for the call, at
+ * most 4096 bytes read) to the crash report and captures a dump of the calling
+ * thread, then returns. Call it from a fatal-error path without holding locks.
+ * Rust's SDK installs it as the panic hook (defiance_plugin::crash_handshake!). */
+typedef void (*DefianceCrashReportFnV1)(const uint8_t *message, size_t length);
+
 /* Optional extension, independent of ABI 5. A plugin may export:
  * __declspec(dllexport) int32_t defiance_plugin_services(const DefianceServiceApiV1 *);
  * Called after identity validation, before init. Cache the pointer (process
@@ -144,7 +154,7 @@ typedef struct DefianceNearMemoryV1 {
 /* Provider defiance.loader, name trace, service version 1. Diagnostic
  * call-stack tracing with a hardware breakpoint: each hit is logged with its
  * registers and stack, and execution resumes unchanged. Four sites at most,
- * shared with [trace] sites in core.ini. Callable from any thread once
+ * shared with [trace] sites in settings.ini. Callable from any thread once
  * resolved. trace: hits 1..1000, address executable code, label as for
  * crash-ranges; the site is released after its hits. 0 success, 1 invalid
  * argument, 2 all sites in use, 3 already traced, 4 tracing unavailable.
@@ -334,6 +344,28 @@ typedef struct DefianceOriginalV1 {
     int32_t (*read)(uintptr_t address, uint8_t *out, size_t length);
 } DefianceOriginalV1;
 
+/* Provider defiance.loader, name patch-owners, service version 1. Which plugin
+ * owns the hooks and byte patches over a range, so a plugin can fall back to a
+ * call-site hook before asking for a contested entry, or name the owner after
+ * a refusal. Any thread. owner_of: the first loader-owned write overlapping
+ * [address, address + length), live writes before staged ones. Fills out and
+ * copies the owner's name into name, truncated to name_capacity - 1 bytes and
+ * zero-terminated (name may be NULL when name_capacity is 0). 0 found, 1
+ * nothing overlaps, 2 zero length, NULL out, or NULL name with a capacity.
+ */
+typedef struct DefiancePatchOwnerV1 {
+    uintptr_t start;
+    size_t length;
+    uint32_t kind;      /* one of DEFIANCE_PATCH_KIND_* */
+    uint32_t published; /* 1 live, 0 staged in the startup plan */
+    size_t name_len;    /* the full name's length, without the zero */
+} DefiancePatchOwnerV1;
+
+typedef struct DefiancePatchOwnersV1 {
+    int32_t (*owner_of)(uintptr_t address, size_t length, DefiancePatchOwnerV1 *out,
+                        char *name, size_t name_capacity);
+} DefiancePatchOwnersV1;
+
 /* Provider defiance.selection, name selection, service version 1.
  * Game thread only. NULL -> 0; otherwise argument must be a live selectable
  * facet in the supported game build. Returns 0 or 1. Does not retain pointers.
@@ -417,6 +449,15 @@ typedef struct DefianceFacetsV1 {
     void *(*squad_ai)(void *entity);
 } DefianceFacetsV1;
 
+/* Provider defiance.core, name facets, service version 2: DefianceFacetsV1,
+ * then the entity's HumanAiFacet (a soldier's) or null, as logic.dll's own
+ * accessor answers it.
+ */
+typedef struct DefianceFacetsV2 {
+    void *(*squad_ai)(void *entity);
+    void *(*human_ai)(void *entity);
+} DefianceFacetsV2;
+
 /* Provider defiance.core, name selection-snapshot, service version 1.
  * Read-only, game thread only; player must be null or the live player context.
  * Each copy returns the count or SIZE_MAX when unavailable; capacity 0 queries,
@@ -499,5 +540,12 @@ typedef struct DefiancePatchV1 {
 typedef struct DefianceBuildV1 {
     const char *(*name)(void);
 } DefianceBuildV1;
+
+/* Core service "build" v2: v1's name, and the build whose units apply to the
+   plugin owning the named unit (null exactly when name() is). */
+typedef struct DefianceBuildV2 {
+    const char *(*name)(void);
+    const char *(*unit_build)(const char *unit);
+} DefianceBuildV2;
 
 #endif /* DEFIANCE_H */

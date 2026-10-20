@@ -10,7 +10,7 @@ use crate::{
     AMMO_CALL_AT, AMMO_PATTERN, CLICK_PATTERN, CLICK_SHOWN_CALL_AT, FILL_PATTERN, LABEL_PATTERN,
     LABEL_SLOTS, SQUAD_CALL_AT, SQUAD_PATTERN,
 };
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 const SQUAD: Signature = sig("squad ownership test", &[(SQUAD_PATTERN, SQUAD_CALL_AT)]);
 const AMMO: Signature = sig("ammo ownership test", &[(AMMO_PATTERN, AMMO_CALL_AT)]);

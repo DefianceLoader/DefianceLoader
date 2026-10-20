@@ -1,8 +1,11 @@
 //! Inspect the firing gun and its actual render-node binding, not just the
 //! model-vector descriptor observed at switch completion.
 use core::ffi::{c_char, c_void};
-use defiance_api::{Api, Plugin, ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_api::{
+    Api, Plugin, ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN, SYMBOL_USE_CALL,
+    SYMBOL_USE_ENTRY_HOOK,
+};
+use defiance_sites::Image;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
@@ -468,11 +471,35 @@ unsafe fn module(api: &Api, name: &core::ffi::CStr) -> Result<(usize, usize), In
     Ok((base as usize, (api.module_size)(base)))
 }
 
+/// The logic.dll functions Core's game-symbol catalog resolves.
+/// # Safety
+/// Call from init, once Core has published its catalog.
+unsafe fn catalog() -> Result<sites::Catalog, String> {
+    use defiance_plugin::services::game_symbol;
+    let shot = game_symbol(sites::SHOT, 1, SYMBOL_USE_ENTRY_HOOK)?;
+    let gunner_tick = game_symbol(sites::GUNNER_TICK, 1, SYMBOL_USE_ENTRY_HOOK)?;
+    let rebind = game_symbol(sites::REBIND, 1, SYMBOL_USE_CALL)?;
+    let handoff = game_symbol(sites::HANDOFF, 1, SYMBOL_USE_CALL)?;
+    if [&shot, &gunner_tick, &rebind, &handoff]
+        .iter()
+        .any(|symbol| symbol.module != c"logic.dll")
+    {
+        return Err("Core placed the gunner symbols outside logic.dll".into());
+    }
+    Ok(sites::Catalog {
+        shot: shot.rva,
+        gunner_tick: gunner_tick.rva,
+        rebind: rebind.rva,
+        handoff: handoff.rva,
+    })
+}
+
 /// Both modules' sites, resolved before anything is hooked.
 unsafe fn resolve(api: &Api) -> Result<(usize, sites::Logic, usize, sites::World), InstallError> {
     let (logic, logic_size) = module(api, c"logic.dll")?;
     let (world, world_size) = module(api, c"world2.dll")?;
-    let logic_sites = sites::logic(&Image::loaded(logic as *const u8, logic_size))
+    let catalog = catalog().map_err(InstallError::UnsupportedBuild)?;
+    let logic_sites = sites::logic(&Image::loaded(logic as *const u8, logic_size), catalog)
         .map_err(|error| InstallError::UnsupportedBuild(format!("logic.dll: {error}")))?;
     let world_sites = sites::world(&Image::loaded(world as *const u8, world_size))
         .map_err(|error| InstallError::UnsupportedBuild(format!("world2.dll: {error}")))?;
@@ -569,4 +596,5 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
         stop: None,
     })
 }
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();
+defiance_plugin::service_handshake!();

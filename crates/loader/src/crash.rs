@@ -134,7 +134,11 @@ pub fn unmap(start: usize) {
 /// A plugin's label for a crash range or trace site, if it keeps to the
 /// services' contract: UTF-8, 1..=128 bytes, printable (no line breaks, which
 /// would let a label forge journal or log entries).
-pub fn service_label(label: *const core::ffi::c_char) -> Option<String> {
+///
+/// # Safety
+/// A non-null `label` must point to a readable, NUL-terminated C string that
+/// remains valid for the duration of the call.
+pub unsafe fn service_label(label: *const core::ffi::c_char) -> Option<String> {
     if label.is_null() {
         return None;
     }
@@ -145,7 +149,7 @@ pub fn service_label(label: *const core::ffi::c_char) -> Option<String> {
 }
 
 unsafe extern "C" fn service_map(start: usize, end: usize, label: *const core::ffi::c_char) -> i32 {
-    match service_label(label) {
+    match unsafe { service_label(label) } {
         Some(label) if start < end => {
             map(start, end, &label);
             0
@@ -414,6 +418,10 @@ unsafe extern "system" fn filter(pointers: *mut Pointers) -> i32 {
 /// Optional plugin panic callback. The caller retains the UTF-8 bytes for the
 /// duration of this synchronous call. This records evidence, then returns so
 /// the originating Rust runtime follows its configured panic policy.
+///
+/// # Safety
+/// A non-null `message` must point to at least `length.min(4096)` readable bytes
+/// that remain valid for the duration of the call.
 pub unsafe extern "C" fn panic_report(message: *const u8, length: usize) {
     if message.is_null() || FILE.load(Ordering::Acquire) == 0 {
         return;
@@ -562,14 +570,14 @@ mod tests {
     #[test]
     fn service_labels_keep_to_the_contract() {
         assert_eq!(
-            service_label(c"core.logic payload".as_ptr()).as_deref(),
+            unsafe { service_label(c"core.logic payload".as_ptr()) }.as_deref(),
             Some("core.logic payload")
         );
-        assert_eq!(service_label(c"".as_ptr()), None);
-        assert_eq!(service_label(c"two\nlines".as_ptr()), None);
-        assert_eq!(service_label(core::ptr::null()), None);
+        assert_eq!(unsafe { service_label(c"".as_ptr()) }, None);
+        assert_eq!(unsafe { service_label(c"two\nlines".as_ptr()) }, None);
+        assert_eq!(unsafe { service_label(core::ptr::null()) }, None);
         let long = std::ffi::CString::new("x".repeat(129)).unwrap();
-        assert_eq!(service_label(long.as_ptr()), None);
+        assert_eq!(unsafe { service_label(long.as_ptr()) }, None);
         assert_eq!(
             unsafe { service_map(0x2000, 0x1000, c"backwards".as_ptr()) },
             1

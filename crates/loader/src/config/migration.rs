@@ -10,13 +10,20 @@
 //! only records the new schema version once every write has succeeded. If a
 //! write fails, the files already written are put back, and reruns leave
 //! explicit new values alone because the plan is recomputed from disk.
+//!
+//! Startup also consolidates legacy group files through [`super::consolidation`].
+//! Below schema
+//! [`UNKNOWN_BUILD_DEFAULT_SCHEMA`], an `allow_unknown_build = false` that is
+//! still exactly the text the loader generated takes the new default
+//! ([`plan_unknown_build_default`]), backed up like any other change. It only
+//! rewrites the loader's own generated text, never a value the user chose.
 
 use super::parse::{self, Document};
 use std::io;
 use std::path::{Path, PathBuf};
 
 /// The configuration schema this loader understands.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 3;
 pub const METADATA_FILE: &str = "defiance-config.ini";
 
 /// The core-owned metadata, as read from disk or about to be written.
@@ -113,7 +120,7 @@ pub fn check_supported(state: &State) -> Result<(), String> {
 }
 
 /// Plan the move of legacy bootstrap loader keys into `[loader]` of the core
-/// group file, and of the performance plugin's settings out of `[loader]`
+/// settings file, and of the performance plugin's settings out of `[loader]`
 /// into `[defiance.performance]`. It is idempotent: a key already written
 /// explicitly is left alone, and a key with no legacy value is left to the
 /// declared default.
@@ -255,6 +262,102 @@ pub fn plan_default_plugins_override(
         before: Some(bootstrap_text.to_string()),
         after,
     })
+}
+
+/// The schema below which `[loader] allow_unknown_build` defaulted to false.
+pub const UNKNOWN_BUILD_DEFAULT_SCHEMA: u32 = 2;
+
+/// Every description the loader has written above `allow_unknown_build` while
+/// its default was false. Only a value under one of these, exactly as written,
+/// counts as an untouched default.
+const FALSE_DEFAULT_HELP: &[&str] = &[
+    "Allow Core to attempt loading gameplay changes on an unrecognized game version. Leave false for normal play; true does not guarantee compatibility or bypass every plugin's version checks. Restart required.",
+    "Install the patches in a build no signature was checked against.",
+];
+
+/// Plan turning an untouched `allow_unknown_build = false` in `[loader]` of
+/// the settings file into the new default, true, with the current help.
+///
+/// Conservative on purpose: the key must appear once in `[loader]`, its line
+/// must be exactly `allow_unknown_build = false`, the lines above it exactly a
+/// help block the loader wrote with the old default, and the bootstrap must not
+/// hold the key (a value moved from there is explicit). Anything else is the
+/// user's value and is kept. The rewritten help says `Default: true`, so a
+/// false set afterwards never matches and replanning changes nothing.
+pub fn plan_unknown_build_default(
+    bootstrap: &Document,
+    core_path: &Path,
+    core_text: Option<&str>,
+) -> Plan {
+    let after = core_text
+        .filter(|_| bootstrap.top("allow_unknown_build").is_none())
+        .and_then(flip_unknown_build_default);
+    let changed = after.is_some();
+    Plan {
+        changes: after
+            .map(|after| Change {
+                path: core_path.to_path_buf(),
+                before: core_text.map(str::to_string),
+                after,
+            })
+            .into_iter()
+            .collect(),
+        refuse: None,
+    }
+    .normalize(changed)
+}
+
+fn flip_unknown_build_default(text: &str) -> Option<String> {
+    const KEY: &str = "allow_unknown_build";
+    let document = parse::parse(text);
+    let mut entries = document
+        .entries
+        .iter()
+        .filter(|entry| entry.section == super::builtin::LOADER_SECTION && entry.key == KEY);
+    let entry = entries.next()?;
+    if entries.next().is_some() {
+        return None;
+    }
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let line = lines.get(entry.line - 1)?;
+    if line.trim_end_matches(['\r', '\n']) != "allow_unknown_build = false" {
+        return None;
+    }
+    let first = entry.line - 1;
+    let start = FALSE_DEFAULT_HELP.iter().find_map(|description| {
+        let with_default = super::defaults::setting_help(description, "false", "\n");
+        let bare = format!("; {description}\n");
+        [with_default, bare].into_iter().find_map(|help| {
+            let help: Vec<&str> = help.lines().collect();
+            (first >= help.len()
+                && lines[first - help.len()..first]
+                    .iter()
+                    .map(|line| line.trim_end_matches(['\r', '\n']))
+                    .eq(help.iter().copied()))
+            .then(|| first - help.len())
+        })
+    })?;
+    let newline = if line.ends_with("\r\n") || (!line.ends_with('\n') && text.contains("\r\n")) {
+        "\r\n"
+    } else {
+        "\n"
+    };
+    let decl = super::builtin::LOADER_SETTINGS
+        .iter()
+        .find(|decl| decl.key == KEY)
+        .expect("allow_unknown_build is declared");
+    let mut after: String = lines[..start].concat();
+    after.push_str(&super::defaults::setting_help(
+        decl.description,
+        decl.default,
+        newline,
+    ));
+    after.push_str(&format!("{KEY} = {}", decl.default));
+    if line.ends_with('\n') {
+        after.push_str(newline);
+    }
+    after.push_str(&lines[entry.line..].concat());
+    Some(after)
 }
 
 impl Plan {
@@ -405,6 +508,14 @@ mod tests {
     use super::*;
     use crate::config::parse::parse;
 
+    fn unknown_build_description() -> &'static str {
+        crate::config::builtin::LOADER_SETTINGS
+            .iter()
+            .find(|decl| decl.key == "allow_unknown_build")
+            .unwrap()
+            .description
+    }
+
     #[test]
     fn missing_state_is_version_zero_and_writes_back() {
         let dir = unique_dir("state");
@@ -490,6 +601,100 @@ mod tests {
             None,
         );
         assert!(plan.is_empty());
+    }
+
+    /// `[loader]` with `wait`, then `allow_unknown_build = <value>` under
+    /// `help`, then `[logging]`, joined with `newline`.
+    fn unknown_build_core(help: &str, value: &str, newline: &str) -> String {
+        format!(
+            "[loader]\nwait = 60\n{help}allow_unknown_build = {value}\n[logging]\nlevel = info\n"
+        )
+        .replace('\n', newline)
+    }
+
+    fn flip(bootstrap: &str, core: &str) -> Option<String> {
+        let plan = plan_unknown_build_default(
+            &parse(bootstrap),
+            &PathBuf::from("C:/cfg/core.ini"),
+            Some(core),
+        );
+        plan.changes.into_iter().next().map(|change| change.after)
+    }
+
+    #[test]
+    fn an_untouched_false_default_takes_the_new_default() {
+        let decl = crate::config::builtin::LOADER_SETTINGS
+            .iter()
+            .find(|decl| decl.key == "allow_unknown_build")
+            .unwrap();
+        for newline in ["\n", "\r\n"] {
+            let new_help = crate::config::defaults::setting_help(decl.description, "true", "\n");
+            let expected = unknown_build_core(&new_help, "true", newline);
+            for description in FALSE_DEFAULT_HELP {
+                for old_help in [
+                    crate::config::defaults::setting_help(description, "false", "\n"),
+                    format!("; {description}\n"),
+                ] {
+                    let core = unknown_build_core(&old_help, "false", newline);
+                    let after = flip("wait = 15\n", &core).expect("an untouched default flips");
+                    assert_eq!(after, expected, "{newline:?} {old_help:?}");
+                    // The new help says true, so replanning changes nothing.
+                    assert_eq!(flip("wait = 15\n", &after), None);
+                }
+            }
+            // The key on the file's last line, without a newline.
+            let old_help =
+                crate::config::defaults::setting_help(FALSE_DEFAULT_HELP[0], "false", "\n");
+            let core =
+                format!("[loader]\n{old_help}allow_unknown_build = false").replace('\n', newline);
+            assert_eq!(
+                flip("", &core).unwrap(),
+                format!("[loader]\n{new_help}allow_unknown_build = true").replace('\n', newline)
+            );
+        }
+    }
+
+    #[test]
+    fn a_chosen_unknown_build_value_is_kept() {
+        let help = crate::config::defaults::setting_help(FALSE_DEFAULT_HELP[0], "false", "\n");
+        let new_help =
+            crate::config::defaults::setting_help(unknown_build_description(), "true", "\n");
+        let edited = help.replacen("; Allow", "; I want this off. Allow", 1);
+        for core in [
+            // The user wrote false under the new help, or wrote another value.
+            unknown_build_core(&new_help, "false", "\n"),
+            unknown_build_core(&help, "no", "\n"),
+            unknown_build_core(&help, "true", "\n"),
+            unknown_build_core(&help, "false ; mine", "\n"),
+            // Their own comment, or none.
+            unknown_build_core(&edited, "false", "\n"),
+            unknown_build_core("", "false", "\n"),
+            unknown_build_core(&format!("{help}; mine\n"), "false", "\n"),
+            // Declared twice: which one counts is theirs to settle.
+            unknown_build_core(
+                &format!("{help}allow_unknown_build = false\n{help}"),
+                "false",
+                "\n",
+            ),
+            // Not in `[loader]`.
+            format!("[logging]\n{help}allow_unknown_build = false\n"),
+        ] {
+            assert_eq!(flip("", &core), None, "{core}");
+        }
+        assert!(
+            plan_unknown_build_default(&parse(""), &PathBuf::from("C:/cfg/core.ini"), None)
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_value_moved_from_the_bootstrap_is_explicit() {
+        // plan_loader_keys writes a moved value under the declared help, which
+        // was false's: the bootstrap key that stays behind marks it as chosen.
+        let help = crate::config::defaults::setting_help(FALSE_DEFAULT_HELP[0], "false", "\n");
+        let core = unknown_build_core(&help, "false", "\n");
+        assert_eq!(flip("allow_unknown_build = false\n", &core), None);
+        assert_eq!(flip("allow_unknown_build = yes\n", &core), None);
     }
 
     fn override_plan(text: &str) -> Option<Change> {
@@ -593,20 +798,14 @@ mod tests {
             &plan,
             |change| {
                 if change.path == second {
-                    Err(io::Error::new(
-                        io::ErrorKind::Other,
-                        "injected write failure",
-                    ))
+                    Err(io::Error::other("injected write failure"))
                 } else {
                     Ok(())
                 }
             },
             |change| {
                 if change.path == first {
-                    Err(io::Error::new(
-                        io::ErrorKind::Other,
-                        "injected restore failure",
-                    ))
+                    Err(io::Error::other("injected restore failure"))
                 } else {
                     Ok(())
                 }

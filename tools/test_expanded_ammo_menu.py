@@ -55,9 +55,10 @@ SITE_COUNT=53
 # AmmunitionTooltipWindow's vtable. This is independently audited per build;
 # executing the actual LEA prevents the fixture from inventing the field.
 TOOLTIP_STORE=(0x2462ee,0x24ad1e,0x24762e,0x24c08e,0x24762e,0x24c08e)
-# Core's game-symbol catalog per build: (ammo menu redraw, widget move).
-SYMBOLS=((0x3ed10,0x2d1920),(0x3ed10,0x2d6cb0),(0x3eeb0,0x2d3ab0),
-         (0x3eeb0,0x2d8e70),(0x3eeb0,0x2d3ab0),(0x3eeb0,0x2d8e70))
+# Core's game-symbol catalog per build: (ammo menu redraw, widget move,
+# progress bar clip).
+SYMBOLS=((0x3ed10,0x2d1920,0x2c3380),(0x3ed10,0x2d6cb0,0x2c8710),(0x3eeb0,0x2d3ab0,0x2c5400),
+         (0x3eeb0,0x2d8e70,0x2ca7c0),(0x3eeb0,0x2d3ab0,0x2c5400),(0x3eeb0,0x2d8e70,0x2ca7c0))
 # The AmmunitionMenu constructor slice (reference game.dll+0x3df21..0x3df62),
 # no relative operands, so the same bytes locate it in any build.
 CONSTRUCTOR=("488b9620010000488b820801000048898618010000488b8a18010000"
@@ -86,6 +87,7 @@ def case(build_index,columns,combined=False):
     owned={}; calls=0; fail_at=0
     setting=C.create_string_buffer(str(columns).encode(),32); messages=[]
     combined_setting=C.create_string_buffer(b"true" if combined else b"false")
+    soldier_bars_setting=C.create_string_buffer(b"false")
     @cb(None,C.c_uint32,C.c_char_p)
     def log(level,message): messages.append(message.decode())
     @cb(C.c_void_p,C.c_char_p)
@@ -93,7 +95,7 @@ def case(build_index,columns,combined=False):
     @cb(C.c_size_t,C.c_void_p)
     def module_size(at): return logic_size if at==logic_base else mapped_size
     @cb(C.c_void_p,C.c_char_p,C.c_char_p)
-    def config(section,key): return C.addressof(combined_setting if key==b"all_selected_squads" else setting)
+    def config(section,key): return C.addressof(combined_setting if key==b"all_selected_squads" else soldier_bars_setting if key==b"soldier_reload_bars" else setting)
     @cb(C.c_int,C.c_void_p,C.c_void_p,C.c_void_p,C.c_size_t)
     def patch(at,before,after,n):
         nonlocal calls
@@ -173,9 +175,10 @@ def case(build_index,columns,combined=False):
     @cb(C.c_uint32,C.c_char_p,C.c_uint32,C.c_uint32,C.POINTER(GameSymbol))
     def resolve_symbol(name,abi,use,out):
         if symbol_status: return symbol_status
-        redraw_rva,layout_rva=SYMBOLS[build_index]
+        redraw_rva,layout_rva,clip_rva=SYMBOLS[build_index]
         if (name,abi,use)==(b"ammo menu redraw",1,2): rva,span=redraw_rva,symbol_span
         elif (name,abi,use)==(b"widget move",1,1): rva,span=layout_rva,0
+        elif (name,abi,use)==(b"progress bar clip",1,1): rva,span=clip_rva,0
         else: return 5
         out[0]=GameSymbol(b"game.dll",BUILDS[build_index].replace("-","/",1).encode(),rva,base+rva,
                           C.addressof(symbol_bytes[rva]),20 if span else 16,span,1)

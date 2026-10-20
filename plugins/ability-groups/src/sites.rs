@@ -8,10 +8,7 @@
 //! decode to the span the hook displaces, so a build where any of it moved or
 //! changed shape resolves to an error and the plugin hooks nothing. Each
 //! function is described in [`crate::native`], where it is called or hooked.
-use defiance_core::{
-    decode,
-    sites::{sig, Image, Signature},
-};
+use defiance_sites::{decode, sig, Image, Signature};
 
 /// The ability bar update, hooked.
 pub const UPDATE: usize = 0;

@@ -8,7 +8,23 @@
 //! and resolver call. A build that changed any of them does not match, and
 //! nothing is hooked. They resolve in the 2026 builds; the December 2025
 //! builds differ and are not supported.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
+
+/// Core's name for the cell lookup the native readers call.
+pub(crate) const LOOKUP: &core::ffi::CStr = c"table cell lookup";
+/// Where the lookup reads the row view's header: `[view + 0x58]` is a
+/// `{ names, count }` pair of 0x20-byte strings, which [`crate::native`] reads
+/// itself. Checked at this offset from the rva Core resolved for [`LOOKUP`].
+const LOOKUP_HEADER: usize = 40;
+const LOOKUP_HEADER_BYTES: &[u8] = &[
+    0x48, 0x8b, 0x41, 0x58, // mov rax, [rcx + 0x58]
+    0x4c, 0x8b, 0x20, // mov r12, [rax]
+    0x4c, 0x89, 0x64, 0x24, 0x20, 0x48, 0xc7, 0x44, 0x24, 0x28, 0x01, 0x00, 0x00, 0x00, 0x0f, 0x28,
+    0x44, 0x24, 0x20, 0x66, 0x0f, 0x7f, 0x44, 0x24, 0x20, 0x48, 0x8b, 0x68,
+    0x08, // mov rbp, [rax + 8]
+    0x48, 0xc1, 0xe5, 0x05, // shl rbp, 5
+    0x49, 0x03, 0xec, // add rbp, r12
+];
 
 /// The row reader's entry instructions the hook relocates.
 pub(crate) const READER_BEFORE: &[u8] = &[0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x18];
@@ -83,10 +99,15 @@ pub(crate) struct Sites {
 }
 
 /// The sites in this image, or why this build is not supported.
-pub(crate) fn find(image: &Image) -> Result<Sites, String> {
+/// `lookup` is the rva Core resolved for [`LOOKUP`].
+pub(crate) fn find(image: &Image, lookup: usize) -> Result<Sites, String> {
     let reader = image.find(&READER)?;
     image.expect("the row reader", reader, READER_BEFORE)?;
-    let lookup = image.find(&LOOKUP)?;
+    image.expect(
+        "the cell lookup's header read",
+        lookup + LOOKUP_HEADER,
+        LOOKUP_HEADER_BYTES,
+    )?;
     let mut adapters = [0; 6];
     let mut calls = [0; 6];
     let mut resolvers = [None; 2];
@@ -130,14 +151,6 @@ const READER: Signature = sig(
     "the row reader",
     &[(
         "488bc4488958185556574154415541564157488da8c8fdffff4881ec000300000f2970b80f2978a84c8bf133ff488bb1c80000004885f67445488d8d40020000e8????????488b18488b06488d9548020000488bceff5008488b008b4b50394850721b483bc3740c488b4828488bc14885c975ef4885c07405483bc37403488bf74d8b4e184d8d4620498b16488d4dc0e8????????4889b5880000004883c6084c8bc6488b15????????488d4de0e8????????483bf0741a4c8b401048837818107203488b00488bd0488bcee8????????90488d4d40e8????????488d4de8e8????????488bf7488d44243048898540020000488d05????????488944245048c74424580600000048c74424204d000000488d45a0488944242841bc0f0000004c8d2d????????0f287424500f287c242048897c24304c8964244848c7442440060000008b05????????894424300fb705????????6689442434c644243600488d442430488944242048c74424280600000048897424500f104424200f1145a00f104c24500f114db048897dd04c896dc0488d45e0488945c848c745d8f4010000660f7f7d80660f7f75904c8bcf4c8d4580488d5590488d4dc0e8????????48897c246048897c24704c89642478c6442460004c8b45d0488b55c8488d4c2460e8????????904c896dc0488d45e0488b4dc8483bc8742f488b55d8488bc1",
-        0,
-    )],
-);
-
-const LOOKUP: Signature = sig(
-    "the cell lookup",
-    &[(
-        "48895c240848896c241048897424185741544155415641574881ec300100004d8bf0488bfa4c8be9488b41584c8b204c8964242048c7442428010000000f28442420660f7f442420488b680848c1e5054903ec498bdc498bc44c8b7c24286690483bc575064983ff017436488bd748837f18107203488b174c8b4310488bcb48837b18107203488b0b4c3b47107509e8????????85c074094883c320488bc3ebbf483bdd0f85????????488d4c2430e8????????90488d15????????488d4c2440e8????????498b95980000004c8b421048837a18107203488b12488bc8e8????????488d15????????488bc8e8????????4c8b471048837f18107203488b3f488bd7488bc8e8????????49837e1000742b488d15????????488d4c2440e8????????498bd649837e18107203498b164d8b4610488bc8e8????????90488b44243048634804488d05????????4889440c30488b442430486348048d9168ffffff89540c2c488d4c2448e8????????488d4c2450ff15????????488d8c24c8000000ff15????????498bc6eb27498b4d50492bdc48c1fb05488b4118490faf45304803c348c1e0054803014883781000490f44c64c8d9c2430010000498b5b30498b6b38498b7340498be3415f415e415d415c5fc3",
         0,
     )],
 );
@@ -192,6 +205,14 @@ const INTS100: Signature = sig(
 
 /// Core's name for the widget move ([`crate::resolve_meter`] asks for it).
 pub(crate) const MOVE_WIDGET_SYMBOL: &std::ffi::CStr = c"widget move";
+/// Core's name for the progress bar clip ([`crate::resolve_meter`] asks for
+/// it).
+pub(crate) const CLIP_SYMBOL: &std::ffi::CStr = c"progress bar clip";
+/// Where the clip tests the bar's image, `cmp qword [rcx + 0x1a0], 0`: the
+/// offset [`crate::meter`] reads. Checked at this offset from the rva Core
+/// resolved for [`CLIP_SYMBOL`].
+const CLIP_IMAGE: usize = 29;
+const CLIP_IMAGE_BYTES: &[u8] = &[0x48, 0x83, 0xb9, 0xa0, 0x01, 0x00, 0x00, 0x00];
 
 /// Where the experience meter code lives in a game.dll. The signatures fix the
 /// panel's widget offsets and the progress bar's layout that
@@ -211,18 +232,23 @@ pub(crate) struct GameSites {
 }
 
 /// The game.dll sites, or why this build's experience meter is not supported.
-pub(crate) fn find_game(image: &Image) -> Result<GameSites, String> {
+/// `clip` is the rva Core resolved for [`CLIP_SYMBOL`].
+pub(crate) fn find_game(image: &Image, clip: usize) -> Result<GameSites, String> {
+    image.expect(
+        "the progress bar clip's image test",
+        clip + CLIP_IMAGE,
+        CLIP_IMAGE_BYTES,
+    )?;
     Ok(GameSites {
         factory: image.find(&PROGRESS_FACTORY)?,
         image: image.find(&PROGRESS_IMAGE)?,
-        clip: image.find(&PROGRESS_CLIP)?,
+        clip,
         attach: image.find(&ATTACH)?,
         bind: image.find(&BIND)?,
     })
 }
 
 /// The GOG and Steam builds differ only in one field offset near the end.
-
 const PROGRESS_FACTORY: Signature = sig(
     "the progress bar factory",
     &[(
@@ -235,14 +261,6 @@ const PROGRESS_IMAGE: Signature = sig(
     "the progress bar image",
     &[(
         "48895c240855565741544155415641574883ec404c8bea4c8bf933db899c2490000000b9a0010000e8????????4c8be04889842498000000498d7f18488b6f1048b8ffffffffffffff7f4c8bc04c2bc54983f8080f82????????48837f18107203488b3f48895c24204c8d7508bb0f000000488d7424204c3bf3763a498bde4983fe10480f421d????????4883cb0f483bd87605488bd8eb0cb816000000483bd8480f42d8488d4b01e8????????488bf048894424204c8974243048895c24384c8bc5488bd7488bcee8????????488b0d????????48890c2e41c6043600c784249000000003000000488d542420498bcce8????????488bf84889842498000000488b5424384883fa10723548ffc2488b4c2420488bc14881fa00100000721c4883c227488b49f8482bc14883c0f84883f81f7607ff15????????cce8????????488b07498d9770010000488bcfff9088000000488b07488b5828498b07498bcfff5040488bd0488bcfffd3498bd5488bcfe8????????48c7842498000000000000004889bc2490000000488d942490000000498bcfe8????????498987a0010000488b9c24800000004883c440415f415e415d415c5f5e5dc3e8????????90",
-        0,
-    )],
-);
-
-const PROGRESS_CLIP: Signature = sig(
-    "the progress bar clip",
-    &[(
-        "48895c2418488974242055574156488d6c24b94881ec90000000488bf94883b9a0010000000f84????????488b01ff5040488bd88b108955ef8b50048955f38b4808894df78b480c894dfb488d5010488d4dffe8????????8b4328894517448b45f7418bf0448b5def412bf3448b4dfb458bf18b5df3442bf333c98bd1448b97ac0100004585d274284183fa017541f30f100d????????f30f5c8fa801000066410f6ec60f5bc0f30f59c8f30f2cc9eb1ff30f100d????????f30f5c8fa8010000660f6ec60f5bc0f30f59c8f30f2cd180bfc801000000741b428d041a894567895d6b442bc94489456f44894d73488d4d1feb19442bc24489456744894d6b8d041944895d6f894573488d4d334c8d4567488d556fe8????????4c8bc00fb6008845d7418b40048945db418b40088945df418b400c8945e3418b40108945e7488b8fa0010000488b01488d55d7ff5068488b87a0010000488b88a80000004885c97407488b01ff502090488d4dffe8????????4c8d9c2490000000498b5b30498b7338498be3415e5f5dc3",
         0,
     )],
 );
@@ -293,8 +311,28 @@ mod tests {
                 attach,
                 bind,
             };
-            assert_eq!(find_game(&Image::mapped(&mapped)), Ok(expected), "{build}");
+            assert_eq!(
+                find_game(&Image::mapped(&mapped), clip),
+                Ok(expected),
+                "{build}"
+            );
         }
+    }
+
+    #[test]
+    fn a_moved_bar_image_is_refused() {
+        let Some(mapped) = reference(BUILDS_2026[0], "game.dll") else {
+            return;
+        };
+        let clip = GAME_EXPECTED[0][2];
+        let mut changed = mapped.image.clone();
+        // The clip tests the image at [bar + 0x1a8].
+        changed[clip + CLIP_IMAGE + 3] = 0xa8;
+        let image = Image {
+            image: &changed,
+            base: mapped.base,
+        };
+        assert!(find_game(&image, clip).is_err());
     }
 
     /// Each build's sites, in [`BUILDS_2026`] order, as mapped by hand from
@@ -353,7 +391,11 @@ mod tests {
                 calls,
                 resolvers,
             };
-            assert_eq!(find(&Image::mapped(&mapped)), Ok(expected), "{build}");
+            assert_eq!(
+                find(&Image::mapped(&mapped), lookup),
+                Ok(expected),
+                "{build}"
+            );
         }
     }
 
@@ -369,6 +411,21 @@ mod tests {
             image: &changed,
             base: mapped.base,
         };
-        assert!(find(&image).is_err());
+        assert!(find(&image, EXPECTED[0].1).is_err());
+    }
+
+    #[test]
+    fn a_moved_view_header_is_refused() {
+        let Some(mapped) = reference(BUILDS_2026[0], "logic.dll") else {
+            return;
+        };
+        let mut changed = mapped.image.clone();
+        // The lookup reads the header from [view + 0x60].
+        changed[EXPECTED[0].1 + LOOKUP_HEADER + 3] = 0x60;
+        let image = Image {
+            image: &changed,
+            base: mapped.base,
+        };
+        assert!(find(&image, EXPECTED[0].1).is_err());
     }
 }

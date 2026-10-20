@@ -17,7 +17,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import bump
 
 ROOT = bump.ROOT
-HOLDERS = ["Cargo.lock", "crates/loader/Cargo.toml", bump.BUILTIN_TABLE, "plugins/*/Cargo.toml",
+HOLDERS = ["Cargo.lock", "crates/loader/Cargo.toml", "crates/api/Cargo.toml", "crates/plugin/Cargo.toml", bump.BUILTIN_TABLE, "plugins/*/Cargo.toml",
            "plugins/*/Cargo.lock", "plugins/*/*.plugin.json", "plugins/*/src/lib.rs"]
 
 
@@ -90,6 +90,20 @@ class VersionTests(unittest.TestCase):
                          f"{arrival_version[0]}.{arrival_version[1]}.{arrival_version[2] + 1}")
         self.assertEqual(bump.lock_version(vehicle_arrival), bump.crate_version(vehicle_arrival))
         self.assertEqual(bump.problems(self.root), [])
+
+    def test_the_sdk_bump_moves_defiance_plugin_with_defiance_api(self):
+        bump.bump("minor", ["sdk"], self.root)
+        version = self.version("sdk")
+        plugin = self.root / "crates/plugin"
+        self.assertEqual(bump.crate_version(bump.Component("plugin", plugin, self.root / "Cargo.lock")), version)
+        self.assertEqual(bump.requirement(plugin, "defiance-api"), version)
+        lock = (self.root / "Cargo.lock").read_text(encoding="utf-8")
+        self.assertIn(f'name = "defiance-plugin"\nversion = "{version}"', lock)
+        self.assertEqual(bump.problems(self.root), [])
+        manifest = plugin / "Cargo.toml"
+        manifest.write_text(manifest.read_text(encoding="utf-8").replace(f'version = "{version}"', 'version = "0.0.1"', 1),
+                            encoding="utf-8")
+        self.assertTrue(any("crates/plugin's Cargo.toml says 0.0.1" in line for line in bump.problems(self.root)))
 
     def test_a_bump_backwards_is_refused(self):
         with self.assertRaises(SystemExit):

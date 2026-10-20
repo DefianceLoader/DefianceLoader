@@ -171,9 +171,9 @@ pub fn load(node: &Planned, api: &'static Api, owner: usize) -> Result<(), LoadF
         crate::log::debug(&format!("build sha256={hash} {}", node.path.display()));
     }
     let crash_handshake =
-        unsafe { win::GetProcAddress(module, b"defiance_plugin_crash_v1\0".as_ptr()) };
+        unsafe { win::GetProcAddress(module, defiance_api::CRASH_ENTRY.as_ptr()) };
     if crate::crash::available() && !crash_handshake.is_null() {
-        let accept: unsafe extern "C" fn(unsafe extern "C" fn(*const u8, usize)) =
+        let accept: unsafe extern "C" fn(defiance_api::CrashReportFnV1) =
             unsafe { core::mem::transmute(crash_handshake) };
         unsafe {
             accept(crate::crash::panic_report);

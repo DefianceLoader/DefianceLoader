@@ -4,7 +4,7 @@
  "plugin": "selection",
  "module": "game.dll",
  "source_sha256": "d926a213731d73bac8ccc56b50e2b4292fe8613c7a9bb7c8b9fc9132c122ed25",
- "unit_bytes": 3612,
+ "unit_bytes": 3708,
  "code_offset": 160,
  "cells": [
   {
@@ -29,7 +29,7 @@
    "rva": 2073504,
    "before": "4889742410574883ec40",
    "tail": "9090909090",
-   "entry": 459,
+   "entry": 483,
    "label": "double_click"
   },
   {
@@ -45,7 +45,7 @@
    "rva": 2213796,
    "before": "c64587000f57c0",
    "tail": "9090",
-   "entry": 3200,
+   "entry": 3296,
    "label": "subset_mark"
   },
   {
@@ -53,7 +53,7 @@
    "rva": 3294736,
    "before": "ff9048050000",
    "tail": "90",
-   "entry": 1031,
+   "entry": 1127,
    "label": "building_tab_refresh"
   },
   {
@@ -61,7 +61,7 @@
    "rva": 3386475,
    "before": "488b5c2430",
    "tail": "",
-   "entry": 628,
+   "entry": 731,
    "label": "world_toggle"
   },
   {
@@ -69,7 +69,7 @@
    "rva": 3386524,
    "before": "ff5060488b5c2430",
    "tail": "909090",
-   "entry": 542,
+   "entry": 645,
    "label": "world_select"
   },
   {
@@ -77,7 +77,7 @@
    "rva": 3479140,
    "before": "498b064c8bc7488d542420498bceff9080000000",
    "tail": "909090909090909090909090909090",
-   "entry": 820,
+   "entry": 923,
    "label": "world_double"
   },
   {
@@ -85,7 +85,7 @@
    "rva": 3492262,
    "before": "ff9048050000",
    "tail": "90",
-   "entry": 976,
+   "entry": 1072,
    "label": "building_tab_collect"
   },
   {
@@ -93,7 +93,7 @@
    "rva": 3492422,
    "before": "e84520ceff",
    "tail": "",
-   "entry": 1005,
+   "entry": 1101,
    "label": "building_tab_apply"
   },
   {
@@ -101,7 +101,7 @@
    "rva": 3520358,
    "before": "488b86a0000000",
    "tail": "9090",
-   "entry": 715,
+   "entry": 818,
    "label": "ctrl_select"
   },
   {
@@ -109,7 +109,7 @@
    "rva": 3591564,
    "before": "498b064885c07409",
    "tail": "909090",
-   "entry": 3265,
+   "entry": 3361,
    "label": "subset_refresh"
   },
   {
@@ -117,7 +117,7 @@
    "rva": 3593351,
    "before": "488bc8488bd84c8b00",
    "tail": "90909090",
-   "entry": 1052,
+   "entry": 1148,
    "label": "building_icon_select"
   }
  ],
@@ -125,111 +125,116 @@
   {
    "kind": "abs64",
    "target": 2073882,
-   "offset": 448
+   "offset": 472
   },
   {
    "kind": "abs64",
    "target": 2073712,
-   "offset": 502
+   "offset": 509
   },
   {
    "kind": "abs64",
    "target": 2073525,
-   "offset": 531
+   "offset": 634
+  },
+  {
+   "kind": "abs64",
+   "target": 2073599,
+   "offset": 621
   },
   {
    "kind": "abs64",
    "target": 3386532,
-   "offset": 617
+   "offset": 720
   },
   {
    "kind": "abs64",
    "target": 3386480,
-   "offset": 704
+   "offset": 807
   },
   {
    "kind": "abs64",
    "target": 3479160,
-   "offset": 957
+   "offset": 1060
   },
   {
    "kind": "abs64",
    "target": 3520502,
-   "offset": 779
+   "offset": 882
   },
   {
    "kind": "abs64",
    "target": 3520447,
-   "offset": 792
+   "offset": 895
   },
   {
    "kind": "abs64",
    "target": 3492268,
-   "offset": 994
+   "offset": 1090
   },
   {
    "kind": "abs64",
    "target": 3492427,
-   "offset": 1020
+   "offset": 1116
   },
   {
    "kind": "abs64",
    "target": 266272,
-   "offset": 1938
+   "offset": 2034
   },
   {
    "kind": "abs64",
    "target": 223888,
-   "offset": 2464
+   "offset": 2560
   },
   {
    "kind": "abs64",
    "target": 3294742,
-   "offset": 1041
+   "offset": 1137
   },
   {
    "kind": "abs64",
    "target": 3593380,
-   "offset": 1303
+   "offset": 1399
   },
   {
    "kind": "abs64",
    "target": 2213803,
-   "offset": 3254
+   "offset": 3350
   },
   {
    "kind": "abs64",
    "target": 3591586,
-   "offset": 3339
+   "offset": 3435
   },
   {
    "kind": "abs64",
    "target": 3591763,
-   "offset": 3324
+   "offset": 3420
   },
   {
    "kind": "export",
    "dll": "user32.dll",
    "name": "GetAsyncKeyState",
-   "offset": 556
+   "offset": 659
   },
   {
    "kind": "export",
    "dll": "user32.dll",
    "name": "GetAsyncKeyState",
-   "offset": 644
+   "offset": 747
   },
   {
    "kind": "export",
    "dll": "user32.dll",
    "name": "GetAsyncKeyState",
-   "offset": 810
+   "offset": 913
   },
   {
    "kind": "export",
    "dll": "user32.dll",
    "name": "GetAsyncKeyState",
-   "offset": 2449
+   "offset": 2545
   }
  ],
  "natives": [],
@@ -246,7 +251,7 @@
    "site_name": "double_click",
    "site_start": 2073504,
    "site_group": 2073504,
-   "site_pattern": "4889742410574883ec40488bf9e8????????488bf04885c00f84????????488b8f48010000",
+   "site_pattern": "4889742410574883ec40488bf9e8????????488bf04885c00f84????????488b8f4801000048895c2450488b114c8b8208070000488b974001000041ffd0488bd84885c07419488b10488bc8ff92980000004c8b03488bd6488bcb41ff5060",
    "site_offset": 0
   },
   {
@@ -348,105 +353,106 @@
   "squad_done": 338,
   "single_click": 349,
   "single_ctrl": 408,
-  "single_tail": 446,
-  "double_click": 459,
-  "double_resolve": 497,
-  "double_tail": 526,
-  "world_select": 542,
-  "ws_keep": 598,
-  "ws_ready": 603,
-  "world_toggle": 628,
-  "wt_keep": 685,
-  "wt_ready": 689,
-  "ctrl_select": 715,
-  "cs_ignore": 777,
-  "cs_select": 790,
-  "control_down": 803,
-  "world_double": 820,
-  "wd_next": 877,
-  "wd_done": 949,
-  "wd_resume": 955,
-  "building_tab_collect": 976,
-  "building_tab_apply": 1005,
-  "building_tab_refresh": 1031,
-  "building_icon_select": 1052,
-  "icon_find_building": 1075,
-  "icon_not_selected": 1143,
-  "icon_found": 1148,
-  "icon_next": 1205,
-  "icon_marked": 1275,
-  "icon_stock": 1280,
-  "icon_done": 1292,
-  "building_focus_candidates": 1314,
-  "candidates_new": 1410,
-  "candidates_building": 1460,
-  "candidates_next": 1495,
-  "candidates_done": 1552,
-  "focus_manager": 1574,
-  "manager_none": 1623,
-  "manager_done": 1625,
-  "focus_member": 1631,
-  "member_none": 1694,
-  "member_done": 1696,
-  "focus_group": 1702,
-  "group_own": 1753,
-  "group_done": 1766,
-  "focus_active": 1767,
-  "active_none": 1873,
-  "active_done": 1875,
-  "focus_append_unique": 1881,
-  "append_scan": 1888,
-  "append_new": 1904,
-  "append_done": 1918,
-  "append_grow": 1919,
-  "building_focus_apply": 1954,
-  "apply_squad": 2039,
-  "apply_squad_next": 2085,
-  "apply_change": 2090,
-  "apply_manager_ready": 2122,
-  "apply_next": 2183,
-  "apply_mark": 2240,
-  "apply_selected": 2261,
-  "apply_selected_state": 2343,
-  "apply_building": 2361,
-  "apply_focus": 2406,
-  "tab_modifier_down": 2433,
-  "modifier_off": 2459,
-  "focus_assign_ref": 2462,
-  "focus_clear": 2475,
-  "focus_inside": 2537,
-  "inside_next": 2551,
-  "inside_no": 2580,
-  "focus_has_group": 2583,
-  "group_scan": 2600,
-  "group_present": 2640,
-  "group_absent": 2647,
-  "group_checked": 2649,
-  "focus_validate": 2657,
-  "validate_occupant": 2800,
-  "validate_member_selected": 2871,
-  "validate_groups": 2922,
-  "validate_group": 2943,
-  "validate_roster": 3028,
-  "validate_member": 3092,
-  "validate_roster_done": 3150,
-  "validate_yes": 3160,
-  "validate_no": 3167,
-  "validate_done": 3169,
-  "subset_mark": 3200,
-  "subset_mark_done": 3240,
-  "subset_refresh": 3265,
-  "subset_refresh_shown": 3277,
-  "subset_refresh_same": 3292,
-  "subset_refresh_skip": 3335,
-  "subset_refresh_resume": 3337,
-  "subset_record": 3350,
-  "subset_record_member": 3455,
-  "subset_record_done": 3499,
-  "subset_record_store": 3519,
-  "subset_record_out": 3531,
-  "subset_facet": 3541,
-  "subset_facet_none": 3604,
-  "subset_facet_done": 3606
+  "single_tail": 470,
+  "double_click": 483,
+  "double_select": 557,
+  "double_camera": 619,
+  "double_none": 632,
+  "world_select": 645,
+  "ws_keep": 701,
+  "ws_ready": 706,
+  "world_toggle": 731,
+  "wt_keep": 788,
+  "wt_ready": 792,
+  "ctrl_select": 818,
+  "cs_ignore": 880,
+  "cs_select": 893,
+  "control_down": 906,
+  "world_double": 923,
+  "wd_next": 980,
+  "wd_done": 1052,
+  "wd_resume": 1058,
+  "building_tab_collect": 1072,
+  "building_tab_apply": 1101,
+  "building_tab_refresh": 1127,
+  "building_icon_select": 1148,
+  "icon_find_building": 1171,
+  "icon_not_selected": 1239,
+  "icon_found": 1244,
+  "icon_next": 1301,
+  "icon_marked": 1371,
+  "icon_stock": 1376,
+  "icon_done": 1388,
+  "building_focus_candidates": 1410,
+  "candidates_new": 1506,
+  "candidates_building": 1556,
+  "candidates_next": 1591,
+  "candidates_done": 1648,
+  "focus_manager": 1670,
+  "manager_none": 1719,
+  "manager_done": 1721,
+  "focus_member": 1727,
+  "member_none": 1790,
+  "member_done": 1792,
+  "focus_group": 1798,
+  "group_own": 1849,
+  "group_done": 1862,
+  "focus_active": 1863,
+  "active_none": 1969,
+  "active_done": 1971,
+  "focus_append_unique": 1977,
+  "append_scan": 1984,
+  "append_new": 2000,
+  "append_done": 2014,
+  "append_grow": 2015,
+  "building_focus_apply": 2050,
+  "apply_squad": 2135,
+  "apply_squad_next": 2181,
+  "apply_change": 2186,
+  "apply_manager_ready": 2218,
+  "apply_next": 2279,
+  "apply_mark": 2336,
+  "apply_selected": 2357,
+  "apply_selected_state": 2439,
+  "apply_building": 2457,
+  "apply_focus": 2502,
+  "tab_modifier_down": 2529,
+  "modifier_off": 2555,
+  "focus_assign_ref": 2558,
+  "focus_clear": 2571,
+  "focus_inside": 2633,
+  "inside_next": 2647,
+  "inside_no": 2676,
+  "focus_has_group": 2679,
+  "group_scan": 2696,
+  "group_present": 2736,
+  "group_absent": 2743,
+  "group_checked": 2745,
+  "focus_validate": 2753,
+  "validate_occupant": 2896,
+  "validate_member_selected": 2967,
+  "validate_groups": 3018,
+  "validate_group": 3039,
+  "validate_roster": 3124,
+  "validate_member": 3188,
+  "validate_roster_done": 3246,
+  "validate_yes": 3256,
+  "validate_no": 3263,
+  "validate_done": 3265,
+  "subset_mark": 3296,
+  "subset_mark_done": 3336,
+  "subset_refresh": 3361,
+  "subset_refresh_shown": 3373,
+  "subset_refresh_same": 3388,
+  "subset_refresh_skip": 3431,
+  "subset_refresh_resume": 3433,
+  "subset_record": 3446,
+  "subset_record_member": 3551,
+  "subset_record_done": 3595,
+  "subset_record_store": 3615,
+  "subset_record_out": 3627,
+  "subset_facet": 3637,
+  "subset_facet_none": 3700,
+  "subset_facet_done": 3702
  }
 }

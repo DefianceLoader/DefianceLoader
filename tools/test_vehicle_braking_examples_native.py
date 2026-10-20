@@ -25,14 +25,35 @@ class Detour:
 
 
 def sample_dll(path, ident, source, percent, image=None):
-    host = Harness(path, ident, source)
-    if image is not None:
-        host.image = (C.create_string_buffer(image, len(image))
-                      if isinstance(image, (bytes, bytearray)) else image)
+    host = Harness(path, ident, source, image)
     host.setting = str(percent)
     host.delay_trampoline = True
-    plugin, init = host.plugin()
-    return host, plugin, init
+    return host
+
+
+class Mapped:
+    """A build's logic.dll laid out as the loader maps it, at its preferred
+    base when that is free and relocated otherwise, so its vtables' absolute
+    addresses point into the copy."""
+    def __init__(self, img):
+        kernel32 = C.WinDLL("kernel32", use_last_error=True)
+        self.alloc, self.free = kernel32.VirtualAlloc, kernel32.VirtualFree
+        self.alloc.argtypes = [C.c_void_p, C.c_size_t, C.c_uint32, C.c_uint32]
+        self.alloc.restype = C.c_void_p
+        self.free.argtypes = [C.c_void_p, C.c_size_t, C.c_uint32]
+        self.size = img.pe.OPTIONAL_HEADER.SizeOfImage
+        preferred = img.pe.OPTIONAL_HEADER.ImageBase
+        self.base = self.alloc(preferred, self.size, 0x3000, 0x04)
+        if not self.base:
+            self.base = self.alloc(None, self.size, 0x3000, 0x04)
+            if not self.base:
+                raise OSError(C.get_last_error(), "VirtualAlloc failed")
+            img.pe.relocate_image(self.base)
+        data = bytes(img.pe.get_memory_mapped_image())[:self.size]
+        C.memmove(self.base, data, len(data))
+
+    def close(self):
+        self.free(self.base, 0, 0x8000)
 
 
 class VehicleBrakingNativeTests(unittest.TestCase):
@@ -46,21 +67,24 @@ class VehicleBrakingNativeTests(unittest.TestCase):
             with self.subTest(build=build.name):
                 img = Image(build.require().logic)
                 rva, code, _ = method(img)
-                image = C.create_string_buffer(bytes(img.pe.get_memory_mapped_image()))
-                for path, ident, source in (
-                    (RUST_DLL, "example.vehicle-braking.rust", RUST_SOURCE),
-                    (CPP_DLL, "example.vehicle-braking.cpp", CPP_SOURCE),
-                ):
-                    host, plugin, init = sample_dll(path, ident, source, 75, image)
-                    contract = host.contract_fn(C.byref(host.api)).contents
-                    self.assertEqual((contract.version, contract.size, contract.count),
-                                     (1, C.sizeof(type(contract)), 1))
-                    entry = contract.entries[0]
-                    self.assertEqual(entry.rva, rva)
-                    self.assertEqual(bytes(entry.before[:entry.before_len]), code[:10])
-                    self.assertEqual(init(C.byref(host.api)), 0)
-                    self.assertEqual(host.hooks[0][0], C.addressof(host.image) + rva)
-                    self.assertEqual(host.hooks[0][2], 10)
+                mapped = Mapped(img)
+                try:
+                    for path, ident, source in (
+                        (RUST_DLL, "example.vehicle-braking.rust", RUST_SOURCE),
+                        (CPP_DLL, "example.vehicle-braking.cpp", CPP_SOURCE),
+                    ):
+                        host = sample_dll(path, ident, source, 75, (mapped.base, mapped.size))
+                        self.assertEqual(host.init(), 0, host.logs)
+                        contract = host.contract().contents
+                        self.assertEqual((contract.version, contract.size, contract.count),
+                                         (1, C.sizeof(type(contract)), 1))
+                        entry = contract.entries[0]
+                        self.assertEqual(entry.rva, rva)
+                        self.assertEqual(bytes(entry.before[:entry.before_len]), code[:10])
+                        self.assertEqual(host.hooks[0][0], mapped.base + rva)
+                        self.assertEqual(host.hooks[0][2], 10)
+                finally:
+                    mapped.close()
 
     def test_both_detours_match_native_fixture(self):
         candidates = {build.name: build for build in builds.supported()}
@@ -80,8 +104,8 @@ class VehicleBrakingNativeTests(unittest.TestCase):
                     (CPP_DLL, "example.vehicle-braking.cpp", CPP_SOURCE),
                 ):
                     for percent in (50, 75):
-                        host, plugin, init = sample_dll(path, ident, source, percent)
-                        self.assertEqual(init(C.byref(host.api)), 0)
+                        host = sample_dll(path, ident, source, percent)
+                        self.assertEqual(host.init(), 0, host.logs)
                         # Simulate the loader publishing its trampoline after init.
                         slot = host.original_slots[-1]
                         original_calls = [0]

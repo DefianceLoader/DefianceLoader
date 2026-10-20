@@ -1,6 +1,6 @@
 [package]
 name = "defiance-plugin-squad-management-scroll"
-version = "1.4.2"
+version = "1.4.3"
 license = "MPL-2.0"
 edition = "2021"
 [workspace]
@@ -8,7 +8,10 @@ edition = "2021"
 crate-type = ["cdylib", "rlib"]
 [dependencies]
 defiance-api = { path = "../../crates/api" }
-defiance-feature-sdk = { path = "../../crates/feature-sdk" }
+defiance-plugin = { path = "../../crates/plugin" }
+defiance-sites = { path = "../../crates/sites" }
+
+[dev-dependencies]
 defiance-core = { path = "../../crates/core" }
 [build-dependencies]
 defiance-build-support = { path = "../../crates/build-support" }

@@ -112,12 +112,15 @@ pub fn run() {
     // The patching core's progress notes go to the same log.
     defiance_core::report::set(Box::new(crate::log::info as fn(&str)));
     let config = crate::config::load();
-    match crate::crash::initialize(
-        &config.paths.log_dir.join("crashes"),
-        &config.paths.exe_dir.join("defiance-crash-helper.exe"),
-    ) {
+    let crashes = config.paths.log_dir.join("crashes");
+    let helper = config.paths.exe_dir.join("defiance-crash-helper.exe");
+    match crate::crash::initialize(&crashes, &helper) {
         Ok(stem) => {
             crate::log::info(&format!("crash reports: {}.*", stem.display()));
+            match crate::reporter::install(&helper, &stem) {
+                Ok(()) => crate::log::info("game crash reporter replaced by a modded-game notice"),
+                Err(e) => crate::log::warn(&format!("game crash reporter left in place: {e}")),
+            }
             crate::crash::note(&config.report());
             for name in [GAME_EXE, crate::proxy::REAL, "logic.dll", "game.dll"] {
                 let path = config.paths.exe_dir.join(name);
@@ -134,7 +137,13 @@ pub fn run() {
                 ));
             }
         }
-        Err(e) => crate::log::warn(&format!("crash reporting unavailable: {e}")),
+        Err(e) => {
+            crate::log::warn(&format!("crash reporting unavailable: {e}"));
+            // Mods still load, so the game's reporter is still the wrong place.
+            if let Err(e) = crate::reporter::install(&helper, &crashes) {
+                crate::log::warn(&format!("game crash reporter left in place: {e}"));
+            }
+        }
     }
     crate::log::configure(config);
     if let Some(reason) = config.startup_error() {
@@ -151,7 +160,7 @@ pub fn run() {
             "allow_unknown_build",
         )
         .and_then(|resolved| resolved.value.as_bool())
-        .unwrap_or(false);
+        .unwrap_or(true);
     crate::log::info(&format!(
         "game directory {}; unknown builds {}; plugins from {}",
         config.paths.exe_dir.display(),
@@ -160,7 +169,13 @@ pub fn run() {
         } else {
             "refused"
         },
-        config.paths.plugin_dir.display()
+        config
+            .paths
+            .plugin_dirs()
+            .iter()
+            .map(|dir| dir.display().to_string())
+            .collect::<Vec<_>>()
+            .join(" | ")
     ));
     for name in ["logic.dll", "game.dll"] {
         match crate::resolve::wait_for(name, wait) {
@@ -179,7 +194,7 @@ pub fn run() {
             }
         }
     }
-    start_trace(&config);
+    start_trace(config);
 
     // Leaked on purpose: a plugin may keep this pointer for the process's life.
     let api: &'static Api = Box::leak(Box::new(crate::resolve::build_api()));
@@ -199,11 +214,11 @@ pub fn run() {
             .map(|origin| format!(" [{origin}]"))
             .unwrap_or_default();
         let manifest = if node.manifest.is_some() {
+            // The sidecar sits beside the DLL, in whichever plugin folder holds it.
+            let folder = node.path.parent().unwrap_or(&config.paths.plugin_dir);
             format!(
                 "; manifest {}",
-                config
-                    .paths
-                    .plugin_dir
+                folder
                     .join(crate::manifest::sidecar_name(&node.dll))
                     .display()
             )
@@ -225,15 +240,16 @@ pub fn run() {
                     } else {
                         ""
                     },
-                    if node.manifest.is_some() {
-                        format!("; group {}", node.manifest.as_ref().unwrap().group)
+                    if let Some(manifest) = &node.manifest {
+                        format!("; group {}", manifest.group)
                     } else {
                         String::new()
                     }
                 ));
             }
             Decision::Disabled { reason } => {
-                crate::log::warn(&format!("{} disabled: {reason}{provenance}", node.id))
+                // The user turned it off; nothing is wrong.
+                crate::log::info(&format!("{} disabled: {reason}{provenance}", node.id))
             }
             Decision::Blocked { reason } => {
                 crate::log::error(&format!("{} blocked: {reason}{provenance}", node.id))
@@ -256,11 +272,14 @@ pub fn run() {
         Some("tree") => startup_tree(&plan, &result.states),
         _ => startup_graph(&plan, &result.states),
     };
+    // One drawing either way: a failed or blocked plugin raises all of it to
+    // an error, so its cause and what it holds back read in place.
+    let write: fn(&str) = match any_problem(&result.states) {
+        true => crate::log::error,
+        false => crate::log::debug,
+    };
     for line in startup {
-        crate::log::debug(&line);
-    }
-    for line in problem_tree(&plan, &result.states) {
-        crate::log::error(&line);
+        write(&line);
     }
     let active: Vec<bool> = result
         .states
@@ -288,6 +307,13 @@ pub fn run() {
     let (develop, toggle) = (flag("hot_reload"), flag("live_toggle"));
     if !result.degraded && (develop || toggle) {
         crate::reload::start_watcher(api, develop, toggle);
+    } else if !result.degraded {
+        // Says so, so that a replaced DLL or an edited config that changes
+        // nothing is explained by the log rather than looking like a fault.
+        crate::log::info(
+            "hot reload: off (settings.ini [loader] hot_reload and live_toggle are false); \
+             plugin and config changes apply at the next restart",
+        );
     }
 }
 
@@ -402,127 +428,19 @@ pub(crate) fn retry_finished(id: &str, result: &Result<(), String>) {
     crate::log::info(&format!("plugin summary: {}", plugin_summary()));
 }
 
-/// Every plugin that failed or was blocked, as a tree: each one that is
-/// inactive for a reason of its own is a root, and under it, nested, the
-/// plugins that are inactive only because something above them is. A plugin
-/// waiting on several inactive dependencies sits under the first, the one
-/// `run_plan` reported, and names the rest. Disabled and ignored plugins
-/// appear only when something is waiting on them, since those are choices.
-fn problem_tree(plan: &crate::plan::Plan, states: &[RunState]) -> Vec<String> {
-    let n = plan.nodes.len();
-    let by_id: std::collections::HashMap<String, usize> = plan
-        .nodes
+/// Whether a plugin failed or was blocked. Disabled and ignored plugins are
+/// choices, not problems.
+fn any_problem(states: &[RunState]) -> bool {
+    states
         .iter()
-        .enumerate()
-        .map(|(i, node)| (node.id.to_ascii_lowercase(), i))
-        .collect();
-    let inactive = |i: usize| states[i] != RunState::Active;
-    let waiting_on = |i: usize| -> Vec<usize> {
-        if !matches!(states[i], RunState::Blocked(_)) {
-            return Vec::new();
-        }
-        plan.nodes[i]
-            .depends
-            .iter()
-            .filter_map(|id| by_id.get(&id.to_ascii_lowercase()).copied())
-            .filter(|&d| d != i && inactive(d))
-            .collect()
-    };
-    let mut parent: Vec<Option<usize>> = (0..n).map(|i| waiting_on(i).first().copied()).collect();
-    // A dependency cycle has no root of its own; each member that leads back
-    // to itself becomes one.
-    for i in 0..n {
-        let mut at = parent[i];
-        for _ in 0..n {
-            match at {
-                Some(p) if p == i => {
-                    parent[i] = None;
-                    break;
-                }
-                Some(p) => at = parent[p],
-                None => break,
-            }
-        }
-    }
-    let mut children = vec![Vec::new(); n];
-    for i in 0..n {
-        if let Some(p) = parent[i] {
-            children[p].push(i);
-        }
-    }
-    let by_name =
-        |list: &mut Vec<usize>| list.sort_by(|&a, &b| plan.nodes[a].id.cmp(&plan.nodes[b].id));
-    children.iter_mut().for_each(by_name);
-    let mut roots: Vec<usize> = (0..n)
-        .filter(|&i| inactive(i) && parent[i].is_none())
-        .filter(|&i| {
-            matches!(states[i], RunState::Failed(_) | RunState::Blocked(_))
-                || !children[i].is_empty()
-        })
-        .collect();
-    roots.sort_by_key(|&i| {
-        let rank = match states[i] {
-            RunState::Failed(_) => 0,
-            RunState::Blocked(_) => 1,
-            _ => 2,
-        };
-        (rank, plan.nodes[i].id.clone())
-    });
-    if roots.is_empty() {
-        return Vec::new();
-    }
-
-    fn count(children: &[Vec<usize>], i: usize) -> usize {
-        children[i].iter().map(|&c| 1 + count(children, c)).sum()
-    }
-    let held: usize = roots.iter().map(|&r| count(&children, r)).sum();
-    let mut lines = vec![format!(
-        "{} plugin{} could not start{}:",
-        roots.len(),
-        if roots.len() == 1 { "" } else { "s" },
-        match held {
-            0 => String::new(),
-            1 => ", holding back 1 that depends on them".into(),
-            _ => format!(", holding back {held} that depend on them"),
-        }
-    )];
-    let describe = |i: usize| match &states[i] {
-        RunState::Failed(reason) => format!("{} failed: {reason}", plan.nodes[i].id),
-        RunState::Blocked(reason) => format!("{} blocked: {reason}", plan.nodes[i].id),
-        RunState::Disabled => format!("{} disabled", plan.nodes[i].id),
-        RunState::Ignored => format!("{} ignored", plan.nodes[i].id),
-        RunState::Active => plan.nodes[i].id.clone(),
-    };
-    let label = |c: usize| {
-        let also: Vec<&str> = waiting_on(c)
-            .into_iter()
-            .skip(1)
-            .map(|d| plan.nodes[d].id.as_str())
-            .collect();
-        let mut text = plan.nodes[c].id.clone();
-        if !also.is_empty() {
-            text += &format!(" (also needs {})", also.join(", "));
-        }
-        // The tree already says what it waits on; any other reason is news.
-        if let RunState::Blocked(reason) = &states[c] {
-            if !reason.starts_with("required `") {
-                text += &format!(": {reason}");
-            }
-        }
-        text
-    };
-    for &root in &roots {
-        lines.push(format!("  {}", describe(root)));
-        walk(root, "  ", &children, &label, &mut lines);
-    }
-    lines
+        .any(|state| matches!(state, RunState::Failed(_) | RunState::Blocked(_)))
 }
 
 /// The plan's dependencies between plugins, by index into its nodes, for
 /// drawing them.
 struct Dependencies {
-    /// What each plugin needs in the plan, without what it already needs
-    /// through another of those: a plugin needing Core and Selection, where
+    /// What each plugin [needs](crate::plan::needs) in the plan, without what
+    /// it already needs through another of those: a plugin needing Core and Selection, where
     /// Selection needs Core, needs only Selection here.
     needs: Vec<Vec<usize>>,
     /// The longest chain of dependencies below each plugin.
@@ -541,9 +459,7 @@ impl Dependencies {
         let direct: Vec<Vec<usize>> = (0..n)
             .map(|i| {
                 let mut seen = Vec::new();
-                for d in plan.nodes[i]
-                    .depends
-                    .iter()
+                for d in crate::plan::needs(&plan.nodes[i])
                     .filter_map(|id| by_id.get(&id.to_ascii_lowercase()).copied())
                 {
                     if d != i && !seen.contains(&d) {
@@ -637,8 +553,8 @@ fn state_label(id: &str, state: &RunState) -> String {
 /// Every plugin as a tree of what it depends on, with its state: each sits
 /// under the dependency [`Dependencies::primary`] picks, so a blocked plugin
 /// hangs from its cause, and names its other [`Dependencies::needs`].
-/// Plugins that depend on nothing in the plan are the roots. For the debug
-/// log; `problem_tree` is the error log's.
+/// Plugins that depend on nothing in the plan are the roots. The log's
+/// startup drawing when `[logging] startup_view` is `tree`.
 fn startup_tree(plan: &crate::plan::Plan, states: &[RunState]) -> Vec<String> {
     let n = plan.nodes.len();
     let deps = Dependencies::of(plan);
@@ -659,8 +575,8 @@ fn startup_tree(plan: &crate::plan::Plan, states: &[RunState]) -> Vec<String> {
         }
     }
     let mut children = vec![Vec::new(); n];
-    for i in 0..n {
-        if let Some(p) = parent[i] {
+    for (i, &p) in parent.iter().enumerate() {
+        if let Some(p) = p {
             children[p].push(i);
         }
     }
@@ -714,25 +630,18 @@ fn walk(
 /// Every plugin as a graph in the style of `git log --graph`: one line per
 /// plugin, dependencies above what needs them, and a line from each plugin
 /// to each of its [`Dependencies::needs`], so a plugin with two shows both
-/// rather than naming one. For the debug log, beside `startup_tree`.
+/// rather than naming one. The log's default startup drawing.
 ///
-/// The lanes are laid out from the bottom up, as git lays out history from
-/// the newest commit: a lane waits for the dependency it leads to, a plugin
-/// whose dependency already has a lane joins it at once, so a plugin many
-/// others need keeps one lane rather than one per dependent. The rows are
-/// then turned upside down.
+/// A plugin's dependency keeps a lane open down to the last plugin that
+/// needs it. Each plugin is drawn right of the lanes it needs, on an elbow
+/// from each of them (`├─●`, or `╰─●` where the lane ends), so a dependent is
+/// always indented from what it needs and a plugin with no elbow needs
+/// nothing drawn above it.
 fn startup_graph(plan: &crate::plan::Plan, states: &[RunState]) -> Vec<String> {
     const UP: u8 = 1;
     const DOWN: u8 = 2;
     const LEFT: u8 = 4;
     const RIGHT: u8 = 8;
-    struct Row {
-        /// Each lane's connections, or its marker on a plugin's own row.
-        cells: Vec<Result<u8, char>>,
-        /// Whether a line runs between a lane and the next.
-        joined: Vec<bool>,
-        plugin: Option<usize>,
-    }
 
     let n = plan.nodes.len();
     let deps = Dependencies::of(plan);
@@ -746,7 +655,8 @@ fn startup_graph(plan: &crate::plan::Plan, states: &[RunState]) -> Vec<String> {
     dependents.iter_mut().for_each(|list| list.sort_by(by_name));
 
     // Top to bottom: roots by name, each followed by what needs it, depth
-    // first so a chain stays together. A plugin that only a cycle reaches
+    // first so a chain stays together; the reverse of a postorder, so every
+    // plugin comes after what it needs. A plugin that only a cycle reaches
     // comes after the rest.
     fn visit(i: usize, dependents: &[Vec<usize>], seen: &mut [bool], post: &mut Vec<usize>) {
         if !seen[i] {
@@ -770,118 +680,30 @@ fn startup_graph(plan: &crate::plan::Plan, states: &[RunState]) -> Vec<String> {
     for &i in everything.iter().rev() {
         visit(i, &dependents, &mut seen, &mut rest);
     }
-    // Laid out bottom up, so in the reverse of the order drawn.
-    let order: Vec<usize> = rest.into_iter().chain(upward).collect();
+    let order: Vec<usize> = rest.into_iter().chain(upward).rev().collect();
     let mut position = vec![0; n];
     for (k, &i) in order.iter().enumerate() {
         position[i] = k;
     }
-
-    let mut rows = Vec::new();
-    let mut lanes: Vec<Option<usize>> = Vec::new();
-    for &c in &order {
-        let col = match lanes.iter().position(|&l| l == Some(c)) {
-            Some(col) => col,
-            None => match lanes.iter().position(Option::is_none) {
-                Some(free) => free,
-                None => {
-                    lanes.push(None);
-                    lanes.len() - 1
-                }
-            },
-        };
-        let marker = match states[c] {
-            RunState::Active => '●',
-            RunState::Failed(_) => '✗',
-            _ => '○',
-        };
-        rows.push(Row {
-            cells: (0..lanes.len())
-                .map(|k| match k == col {
-                    true => Err(marker),
-                    false if lanes[k].is_some() => Ok(UP | DOWN),
-                    false => Ok(0),
-                })
-                .collect(),
-            joined: vec![false; lanes.len()],
-            plugin: Some(c),
-        });
-
-        // The primary dependency continues this lane when no lane waits for
-        // it yet; the rest join the lane that waits for them, or open one.
-        // A dependency drawn earlier is part of a cycle and gets no line.
-        let mut above: Vec<bool> = lanes.iter().map(Option::is_some).collect();
-        above[col] = true;
-        lanes[col] = None;
-        let primary = deps.primary(c, states);
-        let mut needs: Vec<usize> = primary.into_iter().collect();
-        needs.extend(
-            deps.needs[c]
+    // How many plugins drawn below each one still need it; its lane stays
+    // open until that reaches zero. A dependency drawn below is part of a
+    // cycle and gets no line.
+    let mut waiting: Vec<usize> = (0..n)
+        .map(|i| {
+            dependents[i]
                 .iter()
-                .copied()
-                .filter(|&d| Some(d) != primary),
-        );
-        let mut targets = Vec::new();
-        for d in needs.into_iter().filter(|&d| position[d] > position[c]) {
-            if let Some(lane) = lanes.iter().position(|&l| l == Some(d)) {
-                targets.push(lane);
-            } else if lanes[col].is_none() {
-                lanes[col] = Some(d);
-            } else {
-                let lane = match (col + 1..lanes.len()).find(|&k| lanes[k].is_none() && !above[k]) {
-                    Some(lane) => lane,
-                    None => {
-                        lanes.push(None);
-                        above.push(false);
-                        lanes.len() - 1
-                    }
-                };
-                lanes[lane] = Some(d);
-                targets.push(lane);
-            }
-        }
-        if !targets.is_empty() {
-            let spans: Vec<(usize, usize)> =
-                targets.iter().map(|&t| (t.min(col), t.max(col))).collect();
-            rows.push(Row {
-                cells: (0..lanes.len())
-                    .map(|k| {
-                        let mut bits = 0;
-                        if above[k] {
-                            bits |= UP;
-                        }
-                        if lanes[k].is_some() {
-                            bits |= DOWN;
-                        }
-                        // A lane the line only passes is drawn over it, so
-                        // that `┼` always means a join.
-                        if k != col && !targets.contains(&k) && bits != 0 {
-                            return Ok(bits);
-                        }
-                        if spans.iter().any(|&(lo, hi)| lo < k && k <= hi) {
-                            bits |= LEFT;
-                        }
-                        if spans.iter().any(|&(lo, hi)| lo <= k && k < hi) {
-                            bits |= RIGHT;
-                        }
-                        Ok(bits)
-                    })
-                    .collect(),
-                joined: (0..lanes.len())
-                    .map(|k| spans.iter().any(|&(lo, hi)| lo <= k && k < hi))
-                    .collect(),
-                plugin: None,
-            });
-        }
-        while lanes.last() == Some(&None) {
-            lanes.pop();
-        }
-    }
+                .filter(|&&c| position[c] > position[i])
+                .count()
+        })
+        .collect();
 
-    // Drawn top down, so what led up now leads down.
     let glyph = |bits: u8| -> char {
-        let (up, down) = (bits & DOWN != 0, bits & UP != 0);
-        match (up, down, bits & LEFT != 0, bits & RIGHT != 0) {
+        match (
+            bits & UP != 0,
+            bits & DOWN != 0,
+            bits & LEFT != 0,
+            bits & RIGHT != 0,
+        ) {
             (false, false, false, false) => ' ',
             (_, _, false, false) => '│',
             (false, false, _, _) => '─',
@@ -897,23 +719,72 @@ fn startup_graph(plan: &crate::plan::Plan, states: &[RunState]) -> Vec<String> {
         }
     };
     let mut lines = vec![format!("startup graph: {}", summarize(states.iter()))];
-    for row in rows.iter().rev() {
+    // Each column's open lane, by the plugin it leads down from.
+    let mut lanes: Vec<Option<usize>> = Vec::new();
+    for &c in &order {
+        let joins: Vec<usize> = deps.needs[c]
+            .iter()
+            .filter(|&&d| position[d] < position[c])
+            .filter_map(|&d| lanes.iter().position(|&l| l == Some(d)))
+            .collect();
+        let from = joins.iter().copied().min();
+        let start = joins.iter().max().map_or(0, |&k| k + 1);
+        let col = (start..)
+            .find(|&k| lanes.get(k).is_none_or(Option::is_none))
+            .expect("a free column");
+        if lanes.len() <= col {
+            lanes.resize(col + 1, None);
+        }
+        let marker = match states[c] {
+            RunState::Active => '●',
+            RunState::Failed(_) => '✗',
+            _ => '○',
+        };
+        let crossed = |k: usize| from.is_some_and(|lo| lo <= k && k < col);
+
         let mut text = String::from("  ");
-        for (k, cell) in row.cells.iter().enumerate() {
+        for (k, lane) in lanes.iter().enumerate() {
             if k > 0 {
-                text.push(if row.joined[k - 1] { '─' } else { ' ' });
+                text.push(if crossed(k - 1) { '─' } else { ' ' });
             }
-            text.push(match *cell {
-                Ok(bits) => glyph(bits),
-                Err(marker) => marker,
-            });
+            if k == col {
+                text.push(marker);
+                continue;
+            }
+            let mut bits = if lane.is_some() { UP | DOWN } else { 0 };
+            if joins.contains(&k) {
+                let d = lane.expect("a joined lane is open");
+                if waiting[d] == 1 {
+                    bits &= !DOWN;
+                }
+                bits |= RIGHT;
+                if from != Some(k) {
+                    bits |= LEFT;
+                }
+            } else if bits == 0 && crossed(k) {
+                // A lane the line only passes is drawn over it, so that `┼`
+                // always means a join.
+                bits = LEFT | RIGHT;
+            }
+            text.push(glyph(bits));
         }
-        let mut text = text.trim_end().to_string();
-        if let Some(i) = row.plugin {
-            text += " ";
-            text += &state_label(&plan.nodes[i].id, &states[i]);
-        }
+        text += " ";
+        text += &state_label(&plan.nodes[c].id, &states[c]);
         lines.push(text);
+
+        for &k in &joins {
+            let d = lanes[k].expect("a joined lane is open");
+            waiting[d] -= 1;
+            if waiting[d] == 0 {
+                lanes[k] = None;
+            }
+        }
+        if waiting[c] > 0 {
+            lanes[col] = Some(c);
+        }
+        while lanes.last() == Some(&None) {
+            lanes.pop();
+        }
     }
     lines
 }
@@ -977,6 +848,8 @@ fn run_plan(
                 RunState::Blocked(format!("required `{dependency}` is not active"));
             continue;
         }
+        // Core runs first for such a plugin (see [`crate::plan::needs`]), but
+        // can be active without the guard, so the guard itself is checked.
         if !crate::plan::multiplayer_safe(node) && !guarded() {
             result.states[index] = RunState::Blocked(
                 "the multiplayer guard is not installed (defiance.core); \
@@ -1427,29 +1300,50 @@ mod startup_tests {
     }
 
     #[test]
-    fn blocked_plugins_are_shown_under_what_blocks_them() {
+    fn a_plugin_waiting_on_the_guard_is_drawn_under_core() {
         let f = Fixture::new();
-        f.plugin("selection", &[], &[], ABI_VERSION);
-        f.plugin("ammunition", &["selection"], &[], ABI_VERSION);
-        f.plugin("ammo-menu", &["ammunition"], &[], ABI_VERSION);
-        f.plugin("attack", &["selection", "broken"], &[], ABI_VERSION);
-        f.plugin("broken", &[], &[], ABI_VERSION);
-        f.plugin("fine", &[], &[], ABI_VERSION);
+        f.plugin(crate::config::builtin::CORE_ID, &[], &[], ABI_VERSION);
+        f.plugin(
+            "selection",
+            &[crate::config::builtin::CORE_ID],
+            &[],
+            ABI_VERSION,
+        );
+        f.plugin("regroup", &["selection"], &[], ABI_VERSION);
+        f.plugin("repair", &[], &[], ABI_VERSION);
+        let sidecar = f.0.join("DefianceLoader/plugins/defiance.core.plugin.json");
+        let json = std::fs::read_to_string(&sidecar).unwrap();
+        std::fs::write(
+            &sidecar,
+            json.replace(
+                "\"conflicts\":[]",
+                "\"conflicts\":[],\"multiplayer_safe\":true",
+            ),
+        )
+        .unwrap();
         let plan = f.plan();
-        let result = execute_plan(&plan, |node, _| match node.id.as_str() {
-            "selection" | "broken" => Err(LoadFailure::plain("init returned 1")),
-            _ => Ok(()),
-        });
+        let result = run_plan(
+            &plan,
+            |node, _| match node.id == crate::config::builtin::CORE_ID {
+                true => Err(LoadFailure::plain("init returned 1")),
+                false => Ok(()),
+            },
+            || false,
+        );
+        let lines = startup_graph(&plan, &result.states);
         assert_eq!(
-            problem_tree(&plan, &result.states),
+            lines,
             [
-                "2 plugins could not start, holding back 3 that depend on them:",
-                "  broken failed: init returned 1",
-                "  selection failed: init returned 1",
-                "  ├─ ammunition",
-                "  │  └─ ammo-menu",
-                "  └─ attack (also needs broken)",
-            ]
+                "startup graph: 0 active, 0 disabled, 3 blocked, 0 ignored, 1 failed",
+                "  ✗ defiance.core failed: init returned 1",
+                "  ├─○ repair blocked: the multiplayer guard is not installed (defiance.core); plugins that are not multiplayer-safe need it",
+                "  ╰─○ selection blocked",
+                "    ╰─○ regroup blocked",
+            ],
+            "
+{}",
+            lines.join("
+")
         );
     }
 
@@ -1537,17 +1431,13 @@ mod startup_tests {
                 "startup graph: 7 active, 0 disabled, 1 blocked, 0 ignored, 1 failed",
                 "  ● alone active",
                 "  ● core active",
-                "  ├───╮",
-                "  │   ✗ broken failed: init returned 1",
-                "  ├─╮ │",
-                "  │ ● │ markers active",
-                "  ● │ │ selection active",
-                "  ├─│─┤",
-                "  │ │ ○ attack blocked",
-                "  ├─┤",
-                "  │ ● cover active",
-                "  ● posture active",
-                "  ● movement active",
+                "  ├─✗ broken failed: init returned 1",
+                "  ├─│─● markers active",
+                "  ╰─│─│─● selection active",
+                "    ╰─│─┼─○ attack blocked",
+                "      ╰─┼─● cover active",
+                "        ╰─● posture active",
+                "          ╰─● movement active",
             ],
             "\n{}",
             lines.join("\n")
@@ -1555,12 +1445,12 @@ mod startup_tests {
     }
 
     #[test]
-    fn a_clean_start_has_no_tree() {
-        let f = Fixture::new();
-        f.plugin("a", &[], &[], ABI_VERSION);
-        let plan = f.plan();
-        let result = execute_plan(&plan, |_, _| Ok(()));
-        assert!(problem_tree(&plan, &result.states).is_empty());
+    fn only_a_failed_or_blocked_plugin_is_a_problem() {
+        let (_, result) = layered();
+        assert!(any_problem(&result.states));
+        let choices = [RunState::Active, RunState::Disabled, RunState::Ignored];
+        assert!(!any_problem(&choices));
+        assert!(any_problem(&[RunState::Blocked("why".into())]));
     }
 
     #[test]
@@ -1641,8 +1531,8 @@ mod startup_tests {
     #[test]
     fn shared_policy_and_schema_failures_block_core_and_legacy_plugins() {
         for (name, data) in [
-            ("core.ini", "[loader]\nallow_unknown_build=maybe\n"),
-            ("core.ini", "[logging]\nlevel=invalid\n"),
+            ("settings.ini", "[loader]\nallow_unknown_build=maybe\n"),
+            ("settings.ini", "[logging]\nlevel=invalid\n"),
             ("defiance-config.ini", "[config]\nschema_version=99\n"),
         ] {
             let f = Fixture::new();

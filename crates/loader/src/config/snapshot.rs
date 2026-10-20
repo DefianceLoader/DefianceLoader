@@ -1,14 +1,14 @@
 //! The validated, immutable configuration snapshot.
 //!
 //! Loading is separated from parsing and from the filesystem: `build` takes one
-//! [`GroupInput`] per group (its text, or why it could not be read) and the
+//! [`GroupInput`] for shared settings, or per legacy group, and the
 //! parsed bootstrap, and returns everything the runtime needs. That keeps the
 //! failure policy — missing, invalid, duplicate, unknown, unreadable, blocked —
 //! testable without touching disk or loading a DLL.
 //!
 //! The setting identity is `(plugin_id, key)`. Each identity has one
-//! declaration and one authoritative destination file. A group file is an
-//! organizational choice, not a dependency.
+//! declaration and one section in the authoritative settings file. Legacy
+//! groups remain available for read-only inspection before consolidation.
 
 use super::builtin::{self, LOADER_SECTION, LOGGING_SECTION};
 use super::parse::{self, Document, Entry};
@@ -20,7 +20,7 @@ use std::path::PathBuf;
 /// Where a resolved value came from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Provenance {
-    /// An explicit setting in its group file.
+    /// An explicit setting in settings.ini or a legacy group file.
     Group { file: String, line: usize },
     /// A supported legacy equivalent in the bootstrap file.
     Bootstrap { file: String, line: usize },
@@ -51,7 +51,8 @@ pub struct Problem {
     pub message: String,
 }
 
-/// One group file as handed to `build`. `text` is `None` when the file does not
+/// One input file as handed to `build`; `group = "settings"` serves every owner.
+/// `text` is `None` when the file does not
 /// exist; `Some(Err(_))` when it exists but cannot be read or decoded (an
 /// unreadable file is *not* a missing one).
 #[derive(Debug, Clone)]
@@ -164,6 +165,14 @@ fn declarations(extras: &[Declared]) -> Vec<DeclRef> {
     decls
 }
 
+fn input_group(decl: &DeclRef, unified: bool) -> &'static str {
+    if unified {
+        "settings"
+    } else {
+        decl.group
+    }
+}
+
 impl Snapshot {
     /// Use only this plugin's accepted values and validation state for planning.
     pub(super) fn use_plugin_config(&mut self, id: &str, accepted: &Snapshot) {
@@ -212,7 +221,10 @@ impl Snapshot {
             .collect();
         let legacy = legacy_values(bootstrap);
 
-        // Parse each group once.
+        // A shared settings.ini contains declarations from every original
+        // group. Legacy inputs still resolve by their declared group.
+        let unified = inputs.iter().any(|input| input.group == "settings");
+        // Parse each input once.
         let mut parsed: HashMap<String, (Document, bool, bool)> = HashMap::new();
         for input in inputs {
             let (document, existed, usable) = match &input.text {
@@ -233,11 +245,11 @@ impl Snapshot {
             parsed.insert(input.group.clone(), (document, existed, usable));
         }
 
-        // The declared `(section, key)` pairs per group, for unknown detection.
+        // The declared `(section, key)` pairs per input, for unknown detection.
         let mut known: HashMap<&str, HashSet<(String, String)>> = HashMap::new();
         for decl in &declarations {
             known
-                .entry(decl.group)
+                .entry(input_group(decl, unified))
                 .or_default()
                 .insert((decl.owner.clone(), decl.decl.key.to_string()));
         }
@@ -252,7 +264,7 @@ impl Snapshot {
                 if declared.is_some_and(|set| set.contains(&key)) {
                     continue;
                 }
-                if input.group == "core"
+                if matches!(input.group.as_str(), "core" | "settings")
                     && entry.section == LOADER_SECTION
                     && builtin::moved_from_loader(builtin::PERFORMANCE_ID, &entry.key).is_some()
                 {
@@ -284,16 +296,17 @@ impl Snapshot {
             }
         }
 
-        // Owners blocked because their whole file is unreadable or structurally
-        // broken. Every declaration in that group is skipped.
-        let mut blocked_groups: HashSet<String> = HashSet::new();
+        // Unreadable inputs affect every owner they carry. Parse errors are
+        // isolated to the section they identify; an unscoped issue is
+        // conservatively ambiguous and affects every owner in that input.
+        let mut blocked_declarations: HashSet<(String, String)> = HashSet::new();
         for input in inputs {
             let Some((document, existed, usable)) = parsed.get(&input.group) else {
                 continue;
             };
             let owners: BTreeSet<String> = declarations
                 .iter()
-                .filter(|decl| decl.group == input.group)
+                .filter(|decl| input_group(decl, unified) == input.group)
                 .map(|decl| decl.owner.clone())
                 .collect();
             if !*existed {
@@ -308,36 +321,49 @@ impl Snapshot {
                         message: "configuration file could not be read".to_string(),
                     });
                     blocked.insert(owner.clone());
+                    blocked_declarations.insert((input.group.clone(), owner.clone()));
                 }
-                blocked_groups.insert(input.group.clone());
             } else if !*usable {
-                let reasons = document
-                    .issues
-                    .iter()
-                    .map(|issue| format!("line {}: {}", issue.line, issue.message))
-                    .collect::<Vec<_>>()
-                    .join("; ");
                 for owner in &owners {
+                    let relevant: Vec<_> = document
+                        .issues
+                        .iter()
+                        .filter(|issue| {
+                            issue
+                                .section
+                                .as_deref()
+                                .is_none_or(|section| section == owner)
+                        })
+                        .collect();
+                    if relevant.is_empty() {
+                        continue;
+                    }
+                    let reasons = relevant
+                        .iter()
+                        .map(|issue| format!("line {}: {}", issue.line, issue.message))
+                        .collect::<Vec<_>>()
+                        .join("; ");
                     problems.push(Problem {
                         owner: owner.clone(),
                         file: input.path.display().to_string(),
-                        line: None,
+                        line: relevant.first().map(|issue| issue.line),
                         message: format!("configuration is not parseable: {reasons}"),
                     });
                     blocked.insert(owner.clone());
+                    blocked_declarations.insert((input.group.clone(), owner.clone()));
                 }
-                blocked_groups.insert(input.group.clone());
             }
         }
 
         for decl in &declarations {
-            if blocked_groups.contains(decl.group) {
+            let group = input_group(decl, unified);
+            if blocked_declarations.contains(&(group.to_string(), decl.owner.clone())) {
                 continue;
             }
-            let Some(input) = inputs.iter().find(|input| input.group == decl.group) else {
+            let Some(input) = inputs.iter().find(|input| input.group == group) else {
                 continue;
             };
-            let Some((document, _, _)) = parsed.get(decl.group) else {
+            let Some((document, _, _)) = parsed.get(group) else {
                 continue;
             };
             let identity = (decl.owner.clone(), decl.decl.key.to_string());
@@ -380,7 +406,7 @@ impl Snapshot {
                 {
                     if let Some((bootstrap_entry, _)) = bootstrap.top(legacy_key) {
                         warnings.push(format!(
-                            "{}:{}: `{}` is set in both the group file (line {}) and {} (line {}); the group file wins",
+                            "{}:{}: `{}` is set in both the settings file (line {}) and {} (line {}); the settings file wins",
                             input.path.display(),
                             entry.line,
                             decl.decl.key,
@@ -588,12 +614,15 @@ impl Snapshot {
     pub fn report(&self) -> String {
         let mut out = String::new();
         out.push_str(&format!(
-            "root     {}\nconfig   {}\nplugins  {}\nlogs     {}\n",
+            "root     {}\nconfig   {}\nplugins  {}\n",
             self.paths.root.display(),
             self.paths.config_dir.display(),
             self.paths.plugin_dir.display(),
-            self.paths.log_dir.display()
         ));
+        for dir in &self.paths.extra_plugin_dirs {
+            out.push_str(&format!("plugins+ {}\n", dir.display()));
+        }
+        out.push_str(&format!("logs     {}\n", self.paths.log_dir.display()));
         let mut rows: Vec<((String, String), &Resolved)> = self
             .resolved
             .iter()
@@ -750,6 +779,87 @@ mod tests {
     }
 
     #[test]
+    fn unified_settings_resolves_all_sections_with_shared_provenance() {
+        let input = GroupInput::present(
+            "settings",
+            PathBuf::from("C:/Game/DefianceLoader/config/settings.ini"),
+            "[loader]\nwait = 41\n[defiance.selection]\nenabled = false\n[defiance.firing]\nenabled = true\n[vendor.extra]\nkey = kept\n",
+        );
+        let snapshot = Snapshot::build_with_extras(
+            paths(),
+            &[input],
+            &parse(""),
+            &crate::config::feature_declarations(),
+        );
+        assert_eq!(snapshot.integer(LOADER_SECTION, "wait"), Some(41));
+        assert_eq!(snapshot.enabled("defiance.selection"), Some(false));
+        assert_eq!(snapshot.enabled("defiance.firing"), Some(true));
+        assert_eq!(snapshot.unknown.len(), 1);
+        assert_eq!(snapshot.unknown[0].section, "vendor.extra");
+        assert_eq!(
+            snapshot
+                .get("defiance.selection", "enabled")
+                .unwrap()
+                .provenance,
+            Provenance::Group {
+                file: "C:/Game/DefianceLoader/config/settings.ini".into(),
+                line: 4
+            }
+        );
+        assert!(snapshot
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("settings.ini:8: unknown setting")));
+    }
+
+    #[test]
+    fn unified_syntax_errors_block_only_their_section_and_recover_at_next_header() {
+        let input = GroupInput::present(
+            "settings",
+            PathBuf::from("settings.ini"),
+            "[defiance.selection]\nenabled = true\nthis is broken\n[defiance.movement]\nenabled = false\n[defiance.firing]\nenabled = true\n",
+        );
+        let snapshot = Snapshot::build_with_extras(
+            paths(),
+            &[input],
+            &parse(""),
+            &crate::config::feature_declarations(),
+        );
+        assert!(snapshot.is_blocked("defiance.selection"));
+        assert!(!snapshot.is_blocked("defiance.movement"));
+        assert_eq!(snapshot.enabled("defiance.movement"), Some(false));
+        assert_eq!(snapshot.enabled("defiance.firing"), Some(true));
+        assert_eq!(
+            snapshot
+                .problems
+                .iter()
+                .find(|p| p.owner == "defiance.selection")
+                .unwrap()
+                .line,
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn unified_typed_errors_remain_owner_scoped() {
+        let input = GroupInput::present(
+            "settings",
+            PathBuf::from("settings.ini"),
+            "[defiance.selection]\nenabled = maybe\n[defiance.movement]\nenabled = false\n",
+        );
+        let snapshot = Snapshot::build_with_extras(
+            paths(),
+            &[input],
+            &parse(""),
+            &crate::config::feature_declarations(),
+        );
+        assert!(snapshot.is_blocked("defiance.selection"));
+        assert!(!snapshot.is_blocked("defiance.movement"));
+        assert_eq!(snapshot.enabled("defiance.movement"), Some(false));
+        assert_eq!(snapshot.problems[0].line, Some(2));
+    }
+
+    #[test]
     fn an_invalid_explicit_value_blocks_its_owner() {
         let mut groups = all_groups();
         groups[1].1 =
@@ -822,7 +932,7 @@ mod tests {
         assert!(snapshot
             .warnings
             .iter()
-            .any(|w| w.contains("group file wins")));
+            .any(|w| w.contains("settings file wins")));
     }
 
     #[test]

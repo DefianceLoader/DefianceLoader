@@ -231,7 +231,7 @@ impl State {
                 let mut gpu: Vec<f64> = samples.iter().map(|s| s.gpu_ms).collect();
                 wall.sort_by(f64::total_cmp);
                 gpu.sort_by(f64::total_cmp);
-                let p95 = (n * 95 + 99) / 100 - 1;
+                let p95 = (n * 95).div_ceil(100) - 1;
                 let cpu_ticks: u128 = samples
                     .iter()
                     .filter_map(|s| s.thread_cpu_ticks)
@@ -344,9 +344,7 @@ pub(super) fn reset() {
 }
 
 pub(super) fn begin(view: *mut c_void) -> Option<Pass> {
-    let Some((context, _)) = (unsafe { d3d(view) }) else {
-        return None;
-    };
+    let (context, _) = unsafe { d3d(view) }?;
     let get_device: ContextGetDevice = unsafe { method(context, CONTEXT_GET_DEVICE) };
     let mut device = core::ptr::null_mut();
     unsafe { get_device(context, &mut device) };

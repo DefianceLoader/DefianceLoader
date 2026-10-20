@@ -7,7 +7,7 @@
 use core::cell::RefCell;
 use core::ffi::{c_char, c_void};
 use defiance_api::{Api, Plugin, ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -71,6 +71,14 @@ thread_local! {
 extern "system" {
     fn GetTickCount64() -> u64;
     fn GetModuleFileNameW(module: *mut c_void, path: *mut u16, capacity: u32) -> u32;
+    fn GetCurrentProcess() -> *mut c_void;
+    fn ReadProcessMemory(
+        process: *mut c_void,
+        address: *const c_void,
+        buffer: *mut c_void,
+        length: usize,
+        read: *mut usize,
+    ) -> i32;
     fn VirtualQuery(
         address: *const c_void,
         info: *mut MemoryBasicInformation,
@@ -245,12 +253,62 @@ fn original(index: usize) -> usize {
     }
 }
 
+/// Reads game memory at `base + offset`, or `None` when it is unreadable.
+///
+/// Objects reached from a hook can be freed or stale, so every read of game
+/// memory goes through `ReadProcessMemory`: it fails without raising an
+/// exception, which the loader's crash capture would otherwise record against
+/// this DLL ("Read game memory safely" in `docs/plugin-authoring.md`).
 unsafe fn read<T: Copy>(base: *const u8, offset: usize) -> Option<T> {
     if base.is_null() {
         return None;
     }
     let address = (base as usize).checked_add(offset)?;
-    Some((address as *const T).read_unaligned())
+    let mut value = core::mem::MaybeUninit::<T>::uninit();
+    let mut read = 0;
+    let length = core::mem::size_of::<T>();
+    let ok = ReadProcessMemory(
+        GetCurrentProcess(),
+        address as *const c_void,
+        value.as_mut_ptr().cast(),
+        length,
+        &mut read,
+    );
+    (ok != 0 && read == length).then(|| value.assume_init())
+}
+
+/// Reads `length` bytes of game memory at `address` in one guarded call, as
+/// [`read`] does, or `None` when any of it is unreadable.
+unsafe fn read_bytes(address: usize, length: usize) -> Option<Vec<u8>> {
+    if address == 0 {
+        return None;
+    }
+    address.checked_add(length)?;
+    let mut out = vec![0u8; length];
+    let mut read = 0;
+    let ok = ReadProcessMemory(
+        GetCurrentProcess(),
+        address as *const c_void,
+        out.as_mut_ptr().cast(),
+        length,
+        &mut read,
+    );
+    (ok != 0 && read == length).then_some(out)
+}
+
+/// Whether `bytes` holds exactly `keys`' floats, packed back to back and
+/// each finite.
+fn keys_match<const N: usize>(bytes: &[u8], keys: &[[f32; N]]) -> bool {
+    bytes.len() == keys.len() * N * 4
+        && bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(keys.iter().flatten())
+            .all(|(got, want)| {
+                let got = f32::from_le_bytes([got[0], got[1], got[2], got[3]]);
+                got.is_finite() && got.to_bits() == want.to_bits()
+            })
 }
 
 unsafe fn log(level: u32, message: &str) {
@@ -347,8 +405,7 @@ unsafe fn post_pose(context: FrameContext, clip: ClipFrame, index: usize) -> Opt
     let getter = method(node, 0x88)?;
     // Validate the live NodeImpl local-rotation getter before reading its field.
     // lea rax,[rcx+0x3dc]; ret. Unknown node implementations remain unobserved.
-    if core::slice::from_raw_parts(getter as *const u8, 8)
-        != [0x48, 0x8d, 0x81, 0xdc, 0x03, 0x00, 0x00, 0xc3]
+    if read::<[u8; 8]>(getter as *const u8, 0)? != [0x48, 0x8d, 0x81, 0xdc, 0x03, 0x00, 0x00, 0xc3]
     {
         return None;
     }
@@ -668,6 +725,8 @@ unsafe fn code_pointer(p: usize) -> bool {
     }
     // UnitEntity getters live in essence.dll, while the hooked animation code
     // lives in logic.dll. Validate executable memory rather than module identity.
+    // This guards a call into image code, which is never freed; reads of game
+    // memory go through [`read`].
     let mut info = core::mem::MaybeUninit::<MemoryBasicInformation>::uninit();
     if VirtualQuery(
         p as *const c_void,
@@ -830,15 +889,8 @@ unsafe fn string_bytes(object: *const u8) -> Option<Vec<u8>> {
     if source == 0 {
         return None;
     }
-    let mut out = Vec::with_capacity(len);
-    for i in 0..len {
-        let byte = read::<u8>(source as *const u8, i)?;
-        if byte == 0 {
-            return None;
-        }
-        out.push(byte);
-    }
-    Some(out)
+    let out = read_bytes(source, len)?;
+    (!out.contains(&0)).then_some(out)
 }
 
 unsafe fn runtime_clip_matches(animation: *const u8, stock: &Clip) -> Option<(usize, usize)> {
@@ -864,25 +916,13 @@ unsafe fn runtime_clip_matches(animation: *const u8, stock: &Clip) -> Option<(us
         {
             return None;
         }
-        for (i, key) in expected.positions.iter().enumerate() {
-            let at = (positions.begin as *const u8).add(i * 0x10);
-            for (component, value) in key.iter().enumerate() {
-                if !read::<f32>(at, component * 4)?.is_finite()
-                    || read::<f32>(at, component * 4)?.to_bits() != value.to_bits()
-                {
-                    return None;
-                }
-            }
-        }
-        for (i, key) in expected.rotations.iter().enumerate() {
-            let at = (rotations.begin as *const u8).add(i * 0x14);
-            for (component, value) in key.iter().enumerate() {
-                if !read::<f32>(at, component * 4)?.is_finite()
-                    || read::<f32>(at, component * 4)?.to_bits() != value.to_bits()
-                {
-                    return None;
-                }
-            }
+        // One guarded read per channel; the keys fill each array exactly.
+        let read_positions = read_bytes(positions.begin, positions.end - positions.begin)?;
+        let read_rotations = read_bytes(rotations.begin, rotations.end - rotations.begin)?;
+        if !keys_match(&read_positions, &expected.positions)
+            || !keys_match(&read_rotations, &expected.rotations)
+        {
+            return None;
         }
     }
     Some((tracks.begin, count))
@@ -997,7 +1037,7 @@ unsafe fn observed_motion(owner: Owner) -> Option<([f32; 2], u8)> {
     if point.is_null() {
         return None;
     }
-    let point = [point.read_unaligned(), point.add(1).read_unaligned()];
+    let point: [f32; 2] = read(point.cast(), 0)?;
     if point.iter().any(|v| !v.is_finite()) {
         return None;
     }
@@ -1386,7 +1426,7 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();
 
 #[cfg(test)]
 mod tests {
@@ -1395,6 +1435,62 @@ mod tests {
     #[test]
     fn runtime_asset_limit_matches_parser_limit() {
         assert_eq!(MAX_CLIP_BYTES, 16 * 1024 * 1024);
+    }
+
+    #[test]
+    fn a_runtime_clip_matches_only_its_stock_keys() {
+        let stock = Clip {
+            duration: 1.5,
+            tracks: vec![Track {
+                name: b"Bip01".to_vec(),
+                positions: vec![[0.0, 1.0, 2.0, 3.0], [0.5, 4.0, 5.0, 6.0]],
+                rotations: vec![[0.0, 0.0, 0.0, 0.0, 1.0], [0.5, 0.1, 0.2, 0.3, 0.9]],
+            }],
+        };
+        let mut positions: Vec<f32> = stock.tracks[0].positions.concat();
+        let mut rotations: Vec<f32> = stock.tracks[0].rotations.concat();
+        let mut track = [0u8; 0x50];
+        track[..5].copy_from_slice(b"Bip01");
+        track[0x10..0x18].copy_from_slice(&5usize.to_le_bytes());
+        track[0x18..0x20].copy_from_slice(&15usize.to_le_bytes());
+        let mut animation = [0u8; 0x20];
+        animation[..4].copy_from_slice(&stock.duration.to_le_bytes());
+        let put = |bytes: &mut [u8], at: usize, begin: usize, len: usize| {
+            for (i, v) in [begin, begin + len, begin + len].into_iter().enumerate() {
+                bytes[at + i * 8..at + i * 8 + 8].copy_from_slice(&v.to_le_bytes());
+            }
+        };
+        let mut check = |track: &mut [u8; 0x50], positions: &[f32], rotations: &[f32]| {
+            put(
+                track,
+                0x20,
+                positions.as_ptr() as usize,
+                positions.len() * 4,
+            );
+            put(
+                track,
+                0x38,
+                rotations.as_ptr() as usize,
+                rotations.len() * 4,
+            );
+            put(&mut animation, 8, track.as_ptr() as usize, 0x50);
+            unsafe { runtime_clip_matches(animation.as_ptr(), &stock) }
+        };
+        assert_eq!(
+            check(&mut track, &positions, &rotations),
+            Some((track.as_ptr() as usize, 1))
+        );
+        // A changed key, or a non-finite one, is refused.
+        rotations[7] = 0.25;
+        assert_eq!(check(&mut track, &positions, &rotations), None);
+        rotations[7] = 0.2;
+        positions[5] = f32::NAN;
+        assert_eq!(check(&mut track, &positions, &rotations), None);
+        positions[5] = 4.0;
+        assert!(check(&mut track, &positions, &rotations).is_some());
+        // Unreadable key memory is refused, not faulted on.
+        let unreadable = unsafe { core::slice::from_raw_parts(0x10 as *const f32, 8) };
+        assert_eq!(check(&mut track, unreadable, &rotations), None);
     }
 
     #[test]

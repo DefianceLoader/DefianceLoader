@@ -1,6 +1,6 @@
 [package]
 name = "defiance-plugin-legion-vehicle-hacking"
-version = "0.2.0"
+version = "0.2.1"
 license = "MPL-2.0"
 edition = "2021"
 
@@ -12,6 +12,9 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 defiance-api = { path = "../../crates/api" }
+defiance-sites = { path = "../../crates/sites" }
+
+[dev-dependencies]
 defiance-core = { path = "../../crates/core" }
 
 [build-dependencies]

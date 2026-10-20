@@ -7,7 +7,7 @@
 //! the plugin writes nothing. The same code reads a running module and a DLL
 //! mapped from disk, which is how the tests check every reference build.
 
-use defiance_core::{pattern, rtti, scan};
+use defiance_sites::{pattern, rtti, scan};
 
 /// One signature: its text, and how far into the match the site lies.
 struct Signature {
@@ -286,16 +286,16 @@ mod tests {
     /// Every build with a world2.dll in `bin/`.
     const WORLDS: [&str; 2] = [WORLD, "gog/2026-10-07"];
 
-    fn mapped(build: &str, dll: &str) -> Option<defiance_core::pe::Mapped> {
+    fn mapped(build: &str, dll: &str) -> Option<defiance_sites::pe::Mapped> {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../bin")
             .join(build)
             .join(dll);
         path.exists()
-            .then(|| defiance_core::pe::map(&path).expect("maps"))
+            .then(|| defiance_sites::pe::map(&path).expect("maps"))
     }
 
-    fn image(mapped: &defiance_core::pe::Mapped) -> Image<'_> {
+    fn image(mapped: &defiance_sites::pe::Mapped) -> Image<'_> {
         Image {
             image: &mapped.image,
             base: mapped.base,
@@ -332,7 +332,7 @@ mod tests {
     /// supported build must pass that check.
     #[test]
     fn entry_hooks_steal_the_same_instructions_in_every_reference_build() {
-        let starts = |mapped: &defiance_core::pe::Mapped, rva: usize, before: &[u8]| {
+        let starts = |mapped: &defiance_sites::pe::Mapped, rva: usize, before: &[u8]| {
             assert_eq!(&mapped.image[rva..rva + before.len()], before, "{rva:#x}");
         };
         for build in BUILDS {

@@ -4,7 +4,7 @@
 //! movement path. Redirect only their switch-table entries to the existing
 //! posture-dependent speed calculation; action timing remains in the gunner.
 use defiance_api::{Api, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 
 mod sites;
 
@@ -81,4 +81,4 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();

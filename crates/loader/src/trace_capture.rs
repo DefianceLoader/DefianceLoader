@@ -10,7 +10,7 @@ use defiance_api::{
 };
 use std::sync::{
     atomic::{AtomicU64, Ordering},
-    Mutex, OnceLock,
+    Mutex, OnceLock, TryLockError,
 };
 
 const QUEUE: usize = 128;
@@ -70,6 +70,14 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 static NEXT_GENERATION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+/// The owner of each open session, kept beside `State::sessions` and written
+/// under the state lock. [`close_owner`] checks it without the state lock, so
+/// unloading a plugin that opened no sessions never contends with the
+/// exception path's `try_lock`, which counts contention as a dropped hit.
+static OWNERS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+fn owners() -> std::sync::MutexGuard<'static, Vec<usize>> {
+    OWNERS.lock().unwrap_or_else(|p| p.into_inner())
+}
 fn state() -> &'static Mutex<State> {
     STATE.get_or_init(|| Mutex::new(State::default()))
 }
@@ -83,7 +91,7 @@ fn next_id(counter: &AtomicU64) -> u64 {
 }
 fn next_generation() -> Option<u32> {
     NEXT_GENERATION
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |generation| {
             (generation < (1 << 31) - 1).then_some(generation + 1)
         })
         .ok()
@@ -137,6 +145,7 @@ unsafe extern "C" fn service_open() -> u64 {
     }
     let id = next_id(&NEXT_SESSION);
     state.sessions.push(Session { id, owner });
+    owners().push(owner);
     id
 }
 
@@ -261,13 +270,23 @@ unsafe extern "C" fn service_close(session: u64) -> i32 {
     let Some(index) = state.sessions.iter().position(|s| s.id == session) else {
         return 1;
     };
-    state.sessions.swap_remove(index);
+    let owner = state.sessions.swap_remove(index).owner;
+    let mut owners = owners();
+    if let Some(at) = owners.iter().position(|&o| o == owner) {
+        owners.swap_remove(at);
+    }
+    drop(owners);
     close_session(&mut state, session);
     0
 }
 
 /// Close every session/site belonging to an owner during rollback or unload.
 pub(crate) fn close_owner(owner: usize) {
+    // An owner's sessions are opened by its own calls, which happen before its
+    // rollback or unload, so an owner missing here has none to close.
+    if !owners().contains(&owner) {
+        return;
+    }
     let mut state = state().lock().unwrap_or_else(|p| p.into_inner());
     let mut sessions = Vec::new();
     state.sessions.retain(|s| {
@@ -278,6 +297,7 @@ pub(crate) fn close_owner(owner: usize) {
             true
         }
     });
+    owners().retain(|&o| o != owner);
     for session in sessions {
         close_session(&mut state, session);
     }
@@ -328,9 +348,15 @@ pub(super) fn on_hit_generation(slot: usize, context: &Context, generation: u32)
     if hit == limit as u32 {
         let _ = trace::retire_capture_site(slot, address, generation);
     }
-    let Ok(mut state) = state().try_lock() else {
-        let _ = increment_for(&COUNTERS[slot].dropped, generation);
-        return;
+    // A poisoned lock still guards consistent state: every writer leaves it
+    // whole before anything that can panic, as the other lockers assume too.
+    let mut state = match state().try_lock() {
+        Ok(state) => state,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => {
+            let _ = increment_for(&COUNTERS[slot].dropped, generation);
+            return;
+        }
     };
     let Some(capture) = state.sites[slot].as_mut() else {
         let _ = increment_for(&COUNTERS[slot].dropped, generation);
@@ -536,6 +562,13 @@ mod tests {
         let generation = next_generation().unwrap();
         let mut state = state().lock().unwrap_or_else(|p| p.into_inner());
         assert!(state.sites[slot].is_none());
+        // Claimed like a registered capture, so a test that panics before
+        // `clean` leaves the slot unusable rather than handing a legacy trace
+        // a slot still flagged for capture. Releasing the capture unclaims it.
+        assert!(
+            !super::super::CLAIMED[slot].swap(true, Ordering::AcqRel),
+            "slot {slot} is already claimed"
+        );
         state.sites[slot] = Some(test_capture(request, session, handle, generation));
         COUNTERS[slot]
             .hits
@@ -600,9 +633,21 @@ mod tests {
         unsafe { core::ptr::write_volatile(&mut value, 0xeeee) };
         assert_eq!(unsafe { core::ptr::read_volatile(&value) }, 0xeeee);
         let mut events = [TraceEventV1::default(); 4];
-        let count =
-            unsafe { service_poll(88, events.as_mut_ptr(), events.len(), core::ptr::null_mut()) };
-        assert_eq!(count, 2);
+        let mut stats = TraceStatsV1::default();
+        let count = unsafe { service_poll(88, events.as_mut_ptr(), events.len(), &mut stats) };
+        // diagnostic: the stats say whether a missing sample was dropped or filtered.
+        assert_eq!(
+            count,
+            2,
+            "hits {} captured {} dropped {} events {:?}",
+            stats.hits,
+            stats.captured,
+            stats.dropped,
+            events[..count.max(0) as usize]
+                .iter()
+                .map(|e| (e.sequence, e.valid_fields, e.values[0]))
+                .collect::<Vec<_>>()
+        );
         assert_eq!((events[0].sequence, events[1].sequence), (1, 3));
         assert_eq!((events[0].values[0], events[1].values[0]), (0xabcd, 0xabcd));
         clean(0, address);

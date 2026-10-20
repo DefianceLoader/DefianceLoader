@@ -1,7 +1,10 @@
 //! Complete a weapon model handoff when a frame skips its timer window.
 use core::ffi::{c_char, c_void};
-use defiance_api::{Api, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_api::{
+    Api, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN, SYMBOL_USE_ADDRESS,
+    SYMBOL_USE_ENTRY_HOOK,
+};
+use defiance_sites::Image;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 mod sites;
@@ -144,6 +147,20 @@ enum InstallError {
     Failed(String),
 }
 
+/// The weapon-change step's rva in `logic`, from Core's game-symbol catalog
+/// and checked against the bytes the hook relocates.
+/// # Safety
+/// Call from init, once Core has published its catalog.
+unsafe fn resolve(logic: &Image) -> Result<usize, String> {
+    use defiance_plugin::services::game_symbol;
+    let step = game_symbol(sites::STEP, 1, SYMBOL_USE_ENTRY_HOOK)?;
+    let helper = game_symbol(sites::HELPER, 1, SYMBOL_USE_ADDRESS)?;
+    if step.module != c"logic.dll" || helper.module != c"logic.dll" {
+        return Err("Core placed the weapon-change symbols outside logic.dll".into());
+    }
+    sites::step(logic, step.rva, helper.rva)
+}
+
 unsafe fn install(api: &Api) -> Result<(), InstallError> {
     let base = (api.module_base)(c"logic.dll".as_ptr());
     if base.is_null() {
@@ -151,8 +168,7 @@ unsafe fn install(api: &Api) -> Result<(), InstallError> {
     }
     let size = (api.module_size)(base);
     let bytes = base.cast::<u8>();
-    let step_rva =
-        sites::step(&Image::loaded(bytes, size)).map_err(InstallError::UnsupportedBuild)?;
+    let step_rva = resolve(&Image::loaded(bytes, size)).map_err(InstallError::UnsupportedBuild)?;
     REPORTS.store(0, Ordering::Relaxed);
     let mut original = core::ptr::null_mut();
     if (api.hook)(
@@ -204,4 +220,5 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();
+defiance_plugin::service_handshake!();

@@ -301,6 +301,19 @@
     ["game", 5352544, 8, "byte patch"],
     ["game", 5358312, 8, "byte patch"]
   ]},
+   "defiance.supply-radius": {"state": "Active", "spans": [
+    ["logic", 1180784, 5, "function"],
+    ["logic", 1181200, 5, "function"],
+    ["logic", 3534048, 5, "function"],
+    ["logic", 3534848, 5, "function"],
+    ["logic", 3893008, 5, "function"],
+    ["logic", 4430784, 5, "function"],
+    ["logic", 4430951, 8, "byte patch"]
+  ]},
+   "defiance.table-merge": {"state": "Active", "spans": [
+    ["galileo", 167840, 16, "function"],
+    ["galileo", 173744, 16, "function"]
+  ]},
    "defiance.unit-inspection": {"state": "Active", "spans": [
     ["game", 258928, 5, "function"],
     ["game", 260826, 5, "call site"],

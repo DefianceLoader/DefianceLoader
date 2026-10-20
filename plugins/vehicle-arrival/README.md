@@ -8,7 +8,7 @@ standard car/tank chassis, regardless of owner.
 
 The plugin is included in loader builds but disabled by default. Copy its DLL
 and matching `.plugin.json` into `DefianceLoader/plugins/` when installing it
-separately. In `DefianceLoader/config/vehicles.ini`, set:
+separately. In `DefianceLoader/config/settings.ini`, set:
 
 ```ini
 [defiance.vehicle-arrival]
@@ -43,3 +43,11 @@ and checks the complete method against a signature before placing one
 loader-owned entry hook. On any other code it logs a warning and installs
 nothing. `cargo test` checks that the callback resolves on every build in
 `bin/`.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| logic.dll | `BaseTechChassisFacet::vfunc_48` | function entry | 0x12fd30 |

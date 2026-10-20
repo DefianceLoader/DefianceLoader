@@ -45,8 +45,6 @@ pub unsafe fn initialize_runtime(
         known_build: true,
         linked: Mutex::new(BTreeMap::new()),
         crash_ranges: None,
-        lobby_connect: None,
-        tactical_state: None,
     };
     RUNTIME
         .set(runtime)

@@ -43,7 +43,7 @@ unit already has. Until the game has drawn an upgrade card, and with
 `fit_upgrades` false, the column is `upgrade_slots` long. `upgrades` and `vehicles` (bool,
 default true) switch the upgrade columns and the vehicle panel on/off; turning
 one off leaves the stock row and hides its scrollbar. All settings live under
-`[defiance.squad-management-scroll]` in `DefianceLoader/config/weapons.ini`.
+`[defiance.squad-management-scroll]` in `DefianceLoader/config/settings.ini`.
 
 The `perk_slots` setting (integer, 5-20, default 5) bounds how many perk cards
 the pick row exposes: five reproduces stock, a larger value scrolls through the
@@ -79,7 +79,7 @@ Requires the current Defiance Loader (ABI 5). Close the game first.
 2. The loader plugin is enabled by default. It creates its configuration on
    first launch. Existing settings are preserved: if you previously disabled
    it, set `enabled = true` under `[defiance.squad-management-scroll]` in
-   `DefianceLoader/config/weapons.ini`.
+   `DefianceLoader/config/settings.ini`.
 3. Enable **Defiance squad inventory scrolling** in the game's MODS menu and
    restart as requested. Give it precedence over other mods that replace
    `scripts/ui/InfantryInfoPanel.txt`, `scripts/ui/VehicleInfoPanel.txt`, or
@@ -152,3 +152,21 @@ the perk slider's placement under the row at different UI scales, and that
 picking a perk still applies it. Check six-or-fewer items and confirm the other
 panels remain unchanged. Do not treat fixture coverage as rendering or full game integration
 coverage.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| game.dll | training_window_show | function entry | 0x2a9c30 |
+| game.dll | squad_panel_drag_target_candidates | function entry | 0x2ad670 |
+| game.dll | vehicle_panel_drag_target_candidates | function entry | 0x2b3960 |
+| game.dll | vehicle_panel_refresh | function entry | 0x2b46d0 |
+| game.dll | gui_slider_thumb_layout | function entry | 0x2d6c10 |
+| game.dll | `TrainingWindow` vtable, slots 0 and 1 | vtable slot | 0x529d40 |
+| game.dll | `UnitManagerSquadInfo` vtable, slots 0 and 1 | vtable slot | 0x52a1a8 |
+| game.dll | `UnitManagerVehicleInfo` vtable, slots 0 and 1 | vtable slot | 0x52a4f8 |
+| game.dll | `GuiSliderCtrl` vtable, slot 1 | vtable slot | 0x52bb88 (the slot) |
+
+A vtable row's RVA is the vtable's first slot unless it says otherwise.

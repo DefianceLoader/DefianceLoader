@@ -1,0 +1,22 @@
+{
+  "$schema": "../../schema/plugin.schema.json",
+  "schema": 1,
+  "id": "test.plugin-host.world2",
+  "dll": "defiance_world2_test_plugin.dll",
+  "version": "0.1.0",
+  "abi": 5,
+  "group": "tests",
+  "hot_reload": false,
+  "multiplayer_safe": false,
+  "patch_contract": true,
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "bool",
+      "default": "true",
+      "description": "Test plugin for defiance-plugin-host: hooks one world2.dll entry. Never ship it."
+    }
+  ],
+  "depends": [],
+  "conflicts": []
+}

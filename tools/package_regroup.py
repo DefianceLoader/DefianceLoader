@@ -24,10 +24,10 @@ def main():
         raise SystemExit("DLL is missing the plugin export")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # Generate a merge example from the same defaults/help as the manifest.
-    # Never package a replacement infantry.ini: it contains other plugins too.
+    # Never package a replacement settings.ini: it contains other plugins too.
     import textwrap
     example = args.output.parent / "regroup-hotkeys.ini.example"
-    lines = ["; Merge these entries into the existing section in config/infantry.ini.",
+    lines = ["; Merge these entries into the existing section in config/settings.ini.",
              "; This example is not loaded automatically. Preserve your other settings.",
              "[defiance.regroup]"]
     for setting in manifest["settings"]:

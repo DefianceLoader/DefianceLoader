@@ -73,14 +73,14 @@ fn main() {
         unsafe {
             let module = LoadLibraryW(path.as_ptr());
             assert!(!module.is_null());
-            let accept = GetProcAddress(module, b"defiance_plugin_crash_v1\0".as_ptr());
+            let accept = GetProcAddress(module, c"defiance_plugin_crash_v1".as_ptr().cast());
             assert!(!accept.is_null());
             let accept: unsafe extern "C" fn(unsafe extern "C" fn(*const u8, usize)) =
                 core::mem::transmute(accept);
             accept(crash::panic_report);
-            let fail = GetProcAddress(module, b"defiance_test_panic\0".as_ptr());
+            let fail = GetProcAddress(module, c"defiance_test_panic".as_ptr().cast());
             assert!(!fail.is_null());
-            core::mem::transmute::<_, unsafe extern "C" fn()>(fail)();
+            core::mem::transmute::<*mut c_void, unsafe extern "C" fn()>(fail)();
         }
     }
     // The mapping journal must ignore a removed range and retain the live one.

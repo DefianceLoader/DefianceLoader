@@ -39,12 +39,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
     //   greeting = hello
     //
     // config_get returns a string the loader owns, or null.
-    let greeting = unsafe {
-        (api.config_get)(
-            b"defiance.example\0".as_ptr() as *const c_char,
-            b"greeting\0".as_ptr() as *const c_char,
-        )
-    };
+    let greeting = unsafe { (api.config_get)(c"defiance.example".as_ptr(), c"greeting".as_ptr()) };
     if !greeting.is_null() {
         let text = unsafe { CStr::from_ptr(greeting) }.to_string_lossy();
         say(format!("defiance.example: greeting is {text}"));
@@ -70,6 +65,8 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
 }
 
 #[no_mangle]
+/// # Safety
+/// The caller must keep this plugin library loaded while it uses the descriptor.
 pub unsafe extern "C" fn defiance_plugin() -> *const Plugin {
     defiance_api::leak(Plugin {
         abi_version: ABI_VERSION,

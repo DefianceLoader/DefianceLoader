@@ -3,7 +3,7 @@ use crate::sites::{self, Site, Sites};
 use defiance_api::{
     Api, PatchContractEntryV1, PatchContractV1, LOG_ERROR, LOG_INFO, PATCH_KIND_ENTRY,
 };
-use defiance_core::sites::{code_ranges, Image};
+use defiance_sites::{code_ranges, Image};
 use std::{
     ffi::{c_void, CStr, CString},
     sync::atomic::{AtomicUsize, Ordering},
@@ -32,7 +32,7 @@ unsafe fn original_image(api: &Api, module: &CStr) -> Result<(usize, Vec<u8>), S
     }
     let size = unsafe { (api.module_size)(base.cast()) };
     let mut image = unsafe { std::slice::from_raw_parts(base, size) }.to_vec();
-    if let Some(original) = unsafe { defiance_feature_sdk::services::original() } {
+    if let Some(original) = unsafe { defiance_plugin::services::original() } {
         for (start, end) in code_ranges(&image) {
             let end = end.min(size);
             if start < end {
@@ -52,18 +52,21 @@ unsafe fn original_image(api: &Api, module: &CStr) -> Result<(usize, Vec<u8>), S
 }
 
 /// Every site in the loaded logic.dll and game.dll, or why this build is not
-/// supported. The ammo-menu redraw comes from Core's game-symbol catalog.
+/// supported. The ammo-menu redraw and the strong reference release come
+/// from Core's game-symbol catalog.
 /// Nothing is written.
 pub(super) unsafe fn resolve(api: &Api) -> Result<Resolved, String> {
     let redraw = unsafe {
-        defiance_feature_sdk::services::game_symbol(
-            sites::REDRAW,
-            1,
-            defiance_api::SYMBOL_USE_ADDRESS,
-        )
+        defiance_plugin::services::game_symbol(sites::REDRAW, 1, defiance_api::SYMBOL_USE_ADDRESS)
     }?;
     if redraw.module != c"game.dll" {
         return Err("Core placed the ammo menu redraw outside game.dll".into());
+    }
+    let release = unsafe {
+        defiance_plugin::services::game_symbol(sites::RELEASE, 1, defiance_api::SYMBOL_USE_CALL)
+    }?;
+    if release.module != c"logic.dll" {
+        return Err("Core placed the strong reference release outside logic.dll".into());
     }
     let (logic, logic_image) = unsafe { original_image(api, c"logic.dll") }?;
     let (game, game_image) = unsafe { original_image(api, c"game.dll") }?;
@@ -77,6 +80,7 @@ pub(super) unsafe fn resolve(api: &Api) -> Result<Resolved, String> {
             base: game,
         },
         redraw.rva,
+        release.rva,
     )?;
     Ok(Resolved { logic, game, sites })
 }

@@ -8,8 +8,9 @@ https://github.com/DefianceLoader/DefianceLoader/blob/main/docs/features.md
 1. Extract this zip into the game folder (the one containing `bin`), so that
    `bin/dxgi.dll` sits beside `bin/trm.exe` and `DefianceLoader` sits beside
    `bin`.
-2. For squad-management scrolling, also extract the `defiance-squad-scroll-ui`
-   download into the game folder and enable **Defiance squad inventory
+2. For squad-management scrolling, also extract the `defiance-companion-data`
+   download (named `defiance-squad-scroll-ui` up to v1.8.1; the new zip
+   replaces it, so it need not be kept) into the game folder and enable **Defiance squad inventory
    scrolling** in the game's mod menu. The same download holds **Defiance unit
    inspection colours**; enable it too for relation-coloured reload bars on
    the ammo cards.
@@ -23,30 +24,33 @@ your settings.
 
 ## Settings
 
-The first launch creates `DefianceLoader/config/*.ini`, with every setting
-described. Close the game before editing and restart it afterwards. Any
-feature can be turned off with `enabled = false` in its section.
+The first launch creates `DefianceLoader/config/settings.ini`, with every
+setting described. When upgrading from older releases, the loader combines
+your existing config files and keeps them as `.defiance-backup` copies. Close
+the game before editing and restart it afterwards. Any feature can be turned
+off with `enabled = false` in its section.
 
 These experimental features are included but off by default. To try one, set
 `enabled = true` in its section and restart the game:
 
-| Feature | File | Section |
-| --- | --- | --- |
-| Moving infantry actions | `infantry.ini` | `[defiance.moving-actions]` |
-| Special weapons from passenger vehicles | `weapons.ini` | `[defiance.vehicle-special-fire]` |
-| Legion vehicle hacking | `vehicles.ini` | `[defiance.legion-vehicle-hacking]` |
-| Vehicle arrival braking | `vehicles.ini` | `[defiance.vehicle-arrival]` |
-| Weapon drops | `infantry.ini` | `[defiance.weapon-drops]` |
+| Feature | Section |
+| --- | --- |
+| Moving infantry actions | `[defiance.moving-actions]` |
+| Special weapons from passenger vehicles | `[defiance.vehicle-special-fire]` |
+| Legion vehicle hacking | `[defiance.legion-vehicle-hacking]` |
+| Vehicle arrival braking | `[defiance.vehicle-arrival]` |
+| Weapon drops | `[defiance.weapon-drops]` |
+| Mod table merge | `[defiance.table-merge]` |
 
 Moving actions runs on four supported GOG and Steam September 2026 builds. Its
 companions (`defiance.moving-actions-animation`, `defiance.moving-actions-sync`,
 `defiance.moving-actions-render-sync` and `defiance.moving-grenades`, all in
-`infantry.ini`) are off by default too; turn on the ones you want alongside it.
+`settings.ini`) are off by default too; turn on the ones you want alongside it.
 The animation companion needs the generated `mods/defiance_moving_actions`
 data. See [features and controls](docs/features.md) for details.
 
 **Regroup is included but disabled by default.** It is experimental and
-single-player only. To try it, add to `DefianceLoader/config/infantry.ini`:
+single-player only. To try it, add to `DefianceLoader/config/settings.ini`:
 
 ```ini
 [defiance.regroup]

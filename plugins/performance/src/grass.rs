@@ -20,6 +20,7 @@ use crate::plan::{self, Kind, Plan, Write};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The call in `GrassRenderer`'s render: `sort(indices.begin, indices.end,
@@ -257,7 +258,7 @@ fn pop_heap_hole<T: Copy>(
         v[base + hole] = v[base + idx];
         hole = idx;
     }
-    if idx == max_non_leaf && bottom % 2 == 0 {
+    if idx == max_non_leaf && bottom.is_multiple_of(2) {
         v[base + hole] = v[base + bottom - 1];
         hole = bottom - 1;
     }
@@ -416,19 +417,19 @@ pub fn plan(api: &Api, setting: &str) -> Result<Plan, String> {
     })
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     #[cfg(feature = "grass-compare")]
     {
         let _ = compare::LOG.set(api.log);
         super::say(api, LOG_INFO, "grass sort: comparison build (diagnostic), alternating the game's sort and the cached one");
     }
     if !active(setting) {
-        return;
+        return Feature::Off;
     }
     let result = plan(api, setting).and_then(|plan| {
         plan::apply(api, &plan).map_err(|_| "its call could not be redirected".to_string())
     });
-    match result {
+    match &result {
         Ok(()) => super::say(
             api,
             LOG_INFO,
@@ -440,6 +441,7 @@ pub fn install(api: &Api, setting: &str) {
             &format!("grass sort: {e}; the game's own is used"),
         ),
     }
+    result.into()
 }
 
 #[cfg(test)]
@@ -514,10 +516,10 @@ mod tests {
         let dir = std::env::var_os("DEFIANCE_GAME_DIR")?;
         let path = std::path::Path::new(&dir).join("bin").join("world2.dll");
         // Locate by rva in the file laid out as mapped, then use the loaded copy.
-        let image = defiance_core::pe::map_file(&path).ok()?;
+        let image = defiance_sites::pe::map_file(&path).ok()?;
         let find = |text: &str| -> Option<usize> {
-            let pattern = defiance_core::pattern::parse(text).ok()?;
-            let hits = defiance_core::scan::scan(&image, &pattern);
+            let pattern = defiance_sites::pattern::parse(text).ok()?;
+            let hits = defiance_sites::scan::scan(&image, &pattern);
             (hits.len() == 1).then(|| hits[0])
         };
         let (sort_rva, keys_rva) = (find(SORT_PATTERN)?, find(KEY_PATTERN)?);

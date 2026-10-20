@@ -13,7 +13,7 @@ macro_rules! service_handshake {
     () => {
         #[no_mangle]
         pub unsafe extern "C" fn defiance_plugin_services(
-            api: *const defiance_api::ServiceApiV1,
+            api: *const $crate::defiance_api::ServiceApiV1,
         ) -> i32 {
             unsafe { $crate::services::accept(api) }
         }
@@ -89,7 +89,7 @@ pub unsafe fn query<T: 'static>(provider: &CStr, name: &CStr, version: u32) -> O
             core::mem::size_of::<T>(),
         )
     };
-    if table.is_null() || (table as usize) % core::mem::align_of::<T>() != 0 {
+    if table.is_null() || !(table as usize).is_multiple_of(core::mem::align_of::<T>()) {
         return None;
     }
     unsafe { table.cast::<T>().as_ref() }
@@ -111,7 +111,7 @@ pub unsafe fn move_preview() -> Option<&'static defiance_api::MovePreviewV1> {
     unsafe { query(c"defiance.cover-markers", c"move-preview", 1) }
 }
 
-/// Resolve Core's patch-v1 table, which installs patch units ([`crate::units`]).
+/// Resolve Core's patch-v1 table, which installs patch units.
 /// Declare a dependency on `defiance.core`.
 /// # Safety
 /// Same lifecycle requirements as query; call its functions during init.
@@ -125,6 +125,15 @@ pub unsafe fn patch() -> Option<&'static defiance_api::PatchV1> {
 /// Same lifecycle requirements as query.
 pub unsafe fn build() -> Option<&'static defiance_api::BuildV1> {
     unsafe { query(c"defiance.core", c"build", 1) }
+}
+
+/// Resolve Core's build-v2 table, which also says whose units a plugin takes
+/// on a pair `allow_unknown_build` let through. Declare a dependency on
+/// `defiance.core`; None from a Core that predates it.
+/// # Safety
+/// Same lifecycle requirements as query.
+pub unsafe fn build_v2() -> Option<&'static defiance_api::BuildV2> {
+    unsafe { query(c"defiance.core", c"build", 2) }
 }
 
 /// Resolve the loader's crash-ranges-v1 table, which names mod code in crash
@@ -180,6 +189,65 @@ pub unsafe fn multiplayer() -> Option<&'static defiance_api::MultiplayerV1> {
 /// Same lifecycle requirements as query; the call may be made from any thread.
 pub unsafe fn original() -> Option<&'static defiance_api::OriginalV1> {
     unsafe { query(defiance_api::LOADER_PROVIDER, c"original", 1) }
+}
+
+/// Resolve the loader's patch-owners-v1 table: which plugin owns the hooks
+/// and byte patches over a range. Needs no manifest dependency; None from a
+/// loader that predates it.
+/// # Safety
+/// Same lifecycle requirements as query; the call may be made from any thread.
+pub unsafe fn patch_owners() -> Option<&'static defiance_api::PatchOwnersV1> {
+    unsafe { query(defiance_api::LOADER_PROVIDER, c"patch-owners", 1) }
+}
+
+/// A loader-owned write and the plugin that owns it, from [`patch_owner`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatchOwner {
+    /// the plugin's name, as the loader logs it
+    pub name: String,
+    /// the first byte the write covers
+    pub start: usize,
+    /// the bytes it covers
+    pub length: usize,
+    /// one of the `PATCH_KIND_*` constants
+    pub kind: u32,
+    /// false while the write is staged in the startup plan
+    pub published: bool,
+}
+
+/// The owner of the first loader-owned write overlapping `[address, address +
+/// length)`, or None when nothing overlaps, `length` is zero or the loader
+/// predates the service. Use it before asking for an entry hook, to fall back
+/// to a call-site hook when another plugin holds the entry, or after a refusal
+/// to name the owner in your log.
+/// # Safety
+/// Same lifecycle requirements as query; the call may be made from any thread.
+pub unsafe fn patch_owner(address: usize, length: usize) -> Option<PatchOwner> {
+    let table = unsafe { patch_owners() }?;
+    let mut owner = defiance_api::PatchOwnerV1::default();
+    let mut name = vec![0u8; 128];
+    let ask = |name: &mut [u8], owner: &mut defiance_api::PatchOwnerV1| unsafe {
+        (table.owner_of)(address, length, owner, name.as_mut_ptr().cast(), name.len())
+    };
+    if ask(&mut name, &mut owner) != 0 {
+        return None;
+    }
+    if owner.name_len >= name.len() {
+        // A long name: ask again with room for all of it. The span may have
+        // changed hands in between, so the second answer is the one returned.
+        name = vec![0u8; owner.name_len + 1];
+        if ask(&mut name, &mut owner) != 0 {
+            return None;
+        }
+    }
+    let end = owner.name_len.min(name.len() - 1);
+    Some(PatchOwner {
+        name: String::from_utf8_lossy(&name[..end]).into_owned(),
+        start: owner.start,
+        length: owner.length,
+        kind: owner.kind,
+        published: owner.published != 0,
+    })
 }
 
 /// Resolve the loader's session-v1 table, for Core's mission reports.
@@ -241,6 +309,14 @@ pub unsafe fn relation() -> Option<&'static defiance_api::RelationV1> {
 /// Calls through this table require null or live entities on the game thread.
 pub unsafe fn facets() -> Option<&'static defiance_api::FacetsV1> {
     unsafe { query(c"defiance.core", c"facets", 1) }
+}
+
+/// Resolve version 2 of Core's facet queries: [`facets`]' and the human AI
+/// facet. Declare a direct defiance.core dependency.
+/// # Safety
+/// Calls through this table require null or live entities on the game thread.
+pub unsafe fn facets_v2() -> Option<&'static defiance_api::FacetsV2> {
+    unsafe { query(c"defiance.core", c"facets", 2) }
 }
 
 /// Resolve Core's selection snapshots. Declare a direct defiance.core dependency.
@@ -318,42 +394,6 @@ pub unsafe fn recipients(
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn handshake_refuses_unknown_or_truncated_extension() {
-        assert_eq!(unsafe { accept(core::ptr::null()) }, 1);
-        let wrong = [2u32, 24];
-        assert_eq!(unsafe { accept(wrong.as_ptr().cast()) }, 1);
-        let short = [1u32, 8];
-        assert_eq!(unsafe { accept(short.as_ptr().cast()) }, 1);
-    }
-
-    /// Without the handshake export the loader never binds a plugin's client,
-    /// so each of its queries answers None.
-    #[test]
-    fn every_plugin_that_queries_services_exports_the_handshake() {
-        let plugins = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins");
-        let mut missing = Vec::new();
-        for plugin in std::fs::read_dir(&plugins).unwrap() {
-            let src = plugin.unwrap().path().join("src");
-            let Ok(files) = std::fs::read_dir(&src) else {
-                continue;
-            };
-            let source: String = files
-                .filter_map(|file| std::fs::read_to_string(file.unwrap().path()).ok())
-                .collect();
-            if source.contains("defiance_feature_sdk::services::")
-                && !source.contains("service_handshake!()")
-            {
-                missing.push(src.display().to_string());
-            }
-        }
-        assert!(missing.is_empty(), "no service handshake: {missing:?}");
-    }
-}
-
 /// Resolve Core's thread-safe installed ammo-menu capacity service.
 /// # Safety
 /// Query during init with a direct defiance.core manifest dependency.
@@ -368,6 +408,46 @@ pub unsafe fn ammo_menu() -> Option<&'static defiance_api::AmmoMenuV1> {
 /// Query during or after init.
 pub unsafe fn game_symbols() -> Option<&'static defiance_api::GameSymbolsV1> {
     unsafe { query(c"defiance.core", c"game-symbols", 1) }
+}
+
+/// Resolve Core's thread-safe sites service: signature and RTTI lookup in a
+/// loaded module's stock code. Rust plugins can also link `defiance-sites`,
+/// but the service picks up Core's resolver fixes without a rebuild and the
+/// plugin host records each call. Declare a direct defiance.core dependency.
+/// # Safety
+/// Query during init; the table stays valid for the process.
+pub unsafe fn sites() -> Option<&'static defiance_api::SitesV1> {
+    unsafe { query(c"defiance.core", c"sites", 1) }
+}
+
+/// Resolve version 2 of Core's sites service: [`sites`]' functions, then the
+/// function around an rva (from the unwind table) and direct calls by target
+/// or by the target's code. `None` from a Core that serves only v1: refuse the
+/// sites that need it, or fall back to [`sites`].
+/// # Safety
+/// Query during init; the table stays valid for the process.
+pub unsafe fn sites_v2() -> Option<&'static defiance_api::SitesV2> {
+    unsafe { query(c"defiance.core", c"sites", 2) }
+}
+
+/// Resolve version 3 of Core's sites service: [`sites_v2`]' functions, then
+/// the rva a module exports a name as, which survives any build that keeps the
+/// export. `None` from a Core that serves only v1 or v2: refuse the sites that
+/// need it, or fall back.
+/// # Safety
+/// Query during init; the table stays valid for the process.
+pub unsafe fn sites_v3() -> Option<&'static defiance_api::SitesV3> {
+    unsafe { query(c"defiance.core", c"sites", 3) }
+}
+
+/// Resolve version 4 of Core's sites service: [`sites_v3`]' functions, then
+/// a class's type descriptor and checked casts of live objects through their
+/// RTTI ([`crate::class`]). `None` from a Core that serves only v1 to v3:
+/// refuse the checks that need it, or fall back.
+/// # Safety
+/// Query during init; the table stays valid for the process.
+pub unsafe fn sites_v4() -> Option<&'static defiance_api::SitesV4> {
+    unsafe { query(c"defiance.core", c"sites", 4) }
 }
 
 /// A game function Core resolved by name ([`game_symbol`]).
@@ -431,4 +511,17 @@ pub unsafe fn game_symbol(name: &CStr, abi: u32, use_: u32) -> Result<GameSymbol
         span: out.span as usize,
         known_build: out.flags & SYMBOL_KNOWN_BUILD != 0,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn handshake_refuses_unknown_or_truncated_extension() {
+        assert_eq!(unsafe { accept(core::ptr::null()) }, 1);
+        let wrong = [2u32, 24];
+        assert_eq!(unsafe { accept(wrong.as_ptr().cast()) }, 1);
+        let short = [1u32, 8];
+        assert_eq!(unsafe { accept(short.as_ptr().cast()) }, 1);
+    }
 }

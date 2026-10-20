@@ -1,20 +1,21 @@
 //! Core's `facets` service: an entity's typed facets, as logic.dll's own
 //! accessors answer them.
 //!
-//! logic.dll's squad-AI accessor asks the entity for its facet record (vtable
-//! +0xb0), reads the AI facet (+0x28) and returns it only when the facet's
-//! runtime type (its vtable +0x20) is `SquadAiFacet` or derives from it, the
-//! type handle coming from `SquadAiFacet`'s static type getter. Two other
-//! accessors share that body with another type's getter, so [`resolve`] picks
-//! the one that calls the getter `SquadAiFacet`'s own type method calls. The
-//! table calls that accessor, after checking the entity and the facet record
+//! logic.dll's AI-facet accessors ask the entity for its facet record (vtable
+//! +0xb0), read the AI facet (+0x28) and return it only when the facet's
+//! runtime type (its vtable +0x20) is the accessor's class or derives from it,
+//! the type handle coming from that class's static type getter. The accessors
+//! share one body and differ only in the getter they call, so [`resolve`]
+//! picks the one that calls the getter the class's own type method calls. The
+//! tables call those accessors, after checking the entity and the facet record
 //! the native code dereferences unchecked.
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
-use defiance_api::FacetsV1;
+use defiance_api::{FacetsV1, FacetsV2};
 use defiance_core::sites::Image;
 
-const SQUAD_AI_FACET: &str = ".?AVSquadAiFacet@Leonardo@@";
+pub(crate) const SQUAD_AI_FACET: &str = ".?AVSquadAiFacet@Leonardo@@";
+pub(crate) const HUMAN_AI_FACET: &str = ".?AVHumanAiFacet@Leonardo@@";
 /// The facet's runtime-type method, as a primary-vtable slot.
 const TYPE_SLOT: usize = 4;
 /// That method's body up to its call of the class's type getter:
@@ -24,21 +25,23 @@ const TYPE_METHOD: [u8; 12] = [
 ];
 /// The facet accessors' shared body; the type getter's call is at
 /// [`GETTER_CALL`].
-const ACCESSOR: &str = "48895c2418574883ec20488b01ff90b0000000488b78284885ff744f\
-    488d4c2430e8????????488d542438488bcf488b18488b07ff5020488b088b4350394150\
-    7229483bcb740c488b5128488bca4885d275ef4885c97413483bcb750e488bc7488b5c24\
-    404883c4205fc3";
+const ACCESSOR: &str = "48895c2418574883ec20488b01ff90b0000000488b78284885ff744f    488d4c2430e8????????488d542438488bcf488b18488b07ff5020488b088b4350394150    7229483bcb740c488b5128488bca4885d275ef4885c97413483bcb750e488bc7488b5c24    404883c4205fc3";
 const GETTER_CALL: usize = 0x21;
 /// The entity's facet-record getter, as a vtable offset.
 const ENTITY_FACETS: usize = 0xb0;
 
-/// The rva of the build's squad-AI accessor.
-pub(crate) fn resolve(image: &Image) -> Result<usize, String> {
-    let method = image.method(SQUAD_AI_FACET, TYPE_SLOT)?;
-    image.expect("SquadAiFacet type method", method, &TYPE_METHOD)?;
+/// The rva of the build's AI-facet accessor for `class` (an RTTI type name).
+pub(crate) fn resolve(image: &Image, class: &str) -> Result<usize, String> {
+    let name = class
+        .trim_start_matches(".?AV")
+        .split('@')
+        .next()
+        .unwrap_or(class);
+    let method = image.method(class, TYPE_SLOT)?;
+    image.expect(&format!("{name} type method"), method, &TYPE_METHOD)?;
     let getter = image
         .branch_target(method + TYPE_METHOD.len())
-        .ok_or("SquadAiFacet type method calls no type getter")?;
+        .ok_or_else(|| format!("{name} type method calls no type getter"))?;
     let pattern = defiance_core::pattern::parse(ACCESSOR)?;
     let found: Vec<usize> = defiance_core::scan::scan(image.image, &pattern)
         .into_iter()
@@ -46,30 +49,43 @@ pub(crate) fn resolve(image: &Image) -> Result<usize, String> {
         .collect();
     match found[..] {
         [accessor] => Ok(accessor),
-        [] => Err("no squad AI accessor".into()),
-        _ => Err(format!("{} squad AI accessors", found.len())),
+        [] => Err(format!("no {name} accessor")),
+        _ => Err(format!("{} {name} accessors", found.len())),
     }
 }
 
-/// [`resolve`] on the loaded logic.dll, read from the original view, and
-/// the table armed with the accessor's address.
-pub(crate) fn resolve_loaded(api: &defiance_api::Api) -> Result<(), String> {
+/// Which tables [`resolve_loaded`] armed.
+pub(crate) struct Resolved {
+    /// Why the human-AI accessor did not resolve; `FacetsV2` is then not
+    /// published while `FacetsV1` still is.
+    pub human_ai: Result<(), String>,
+}
+
+/// [`resolve`] on the loaded logic.dll, read from the original view, and the
+/// tables armed with the accessors' addresses. An error means neither table
+/// can be published.
+pub(crate) fn resolve_loaded(api: &defiance_api::Api) -> Result<Resolved, String> {
     let base = unsafe { (api.module_base)(c"logic.dll".as_ptr()) } as *const u8;
     if base.is_null() {
         return Err("logic.dll is not loaded".into());
     }
     let size = unsafe { (api.module_size)(base.cast_mut().cast()) };
     let image = crate::plan::original_image(base, size).ok_or("logic.dll is unreadable")?;
-    let accessor = resolve(&Image {
+    let image = Image {
         image: &image,
         base: base as usize,
-    })?;
-    SQUAD_AI.store(base as usize + accessor, Ordering::Release);
-    Ok(())
+    };
+    let squad = resolve(&image, SQUAD_AI_FACET)?;
+    SQUAD_AI.store(base as usize + squad, Ordering::Release);
+    let human_ai = resolve(&image, HUMAN_AI_FACET)
+        .map(|human| HUMAN_AI.store(base as usize + human, Ordering::Release));
+    Ok(Resolved { human_ai })
 }
 
 /// The native squad-AI accessor's address; zero until resolved.
 static SQUAD_AI: AtomicUsize = AtomicUsize::new(0);
+/// The native human-AI accessor's address; zero until resolved.
+static HUMAN_AI: AtomicUsize = AtomicUsize::new(0);
 
 unsafe fn method(object: *mut c_void, offset: usize) -> usize {
     unsafe { *(*object.cast::<*const usize>()).add(offset / 8) }
@@ -86,8 +102,10 @@ unsafe fn has_facets(entity: *mut c_void) -> bool {
     !unsafe { facets(entity) }.is_null()
 }
 
-unsafe extern "C" fn squad_ai(entity: *mut c_void) -> *mut c_void {
-    let accessor = SQUAD_AI.load(Ordering::Acquire);
+/// The native accessor at `accessor` on a checked entity; null while the
+/// accessor is unresolved.
+unsafe fn ask(accessor: &AtomicUsize, entity: *mut c_void) -> *mut c_void {
+    let accessor = accessor.load(Ordering::Acquire);
     if accessor == 0 || !unsafe { has_facets(entity) } {
         return core::ptr::null_mut();
     }
@@ -96,7 +114,16 @@ unsafe extern "C" fn squad_ai(entity: *mut c_void) -> *mut c_void {
     unsafe { accessor(entity) }
 }
 
+unsafe extern "C" fn squad_ai(entity: *mut c_void) -> *mut c_void {
+    unsafe { ask(&SQUAD_AI, entity) }
+}
+
+unsafe extern "C" fn human_ai(entity: *mut c_void) -> *mut c_void {
+    unsafe { ask(&HUMAN_AI, entity) }
+}
+
 pub static API: FacetsV1 = FacetsV1 { squad_ai };
+pub static API_V2: FacetsV2 = FacetsV2 { squad_ai, human_ai };
 
 #[cfg(test)]
 mod tests {
@@ -127,34 +154,42 @@ mod tests {
             assert!(squad_ai(missing.as_ptr() as *mut c_void).is_null());
             assert_eq!(squad_ai(entity.as_ptr() as *mut c_void) as usize, ai);
         }
+        HUMAN_AI.store(fake_accessor as *const () as usize, Ordering::Release);
+        unsafe {
+            assert!(human_ai(core::ptr::null_mut()).is_null());
+            assert!(human_ai(missing.as_ptr() as *mut c_void).is_null());
+            assert_eq!(human_ai(entity.as_ptr() as *mut c_void) as usize, ai);
+        }
     }
 
-    /// The squad-AI accessor's rva, per build.
-    const ACCESSOR_RVA: [(&str, usize); 8] = [
-        ("gog/2025-12-23", 0x9ae20),
-        ("steam/2025-12-23", 0x9aeb0),
-        ("gog/2026-09-14", 0xa30f0),
-        ("steam/2026-09-22", 0xa3180),
-        ("gog/2026-09-25", 0xa30f0),
-        ("steam/2026-09-25", 0xa3180),
-        ("gog/2026-10-07", 0xa30f0),
-        ("steam/2026-10-07", 0xa3180),
+    /// The squad-AI and human-AI accessors' rvas, per build.
+    const ACCESSOR_RVA: [(&str, usize, usize); 8] = [
+        ("gog/2025-12-23", 0x9ae20, 0x9aea0),
+        ("steam/2025-12-23", 0x9aeb0, 0x9af30),
+        ("gog/2026-09-14", 0xa30f0, 0xa3170),
+        ("steam/2026-09-22", 0xa3180, 0xa3200),
+        ("gog/2026-09-25", 0xa30f0, 0xa3170),
+        ("steam/2026-09-25", 0xa3180, 0xa3200),
+        ("gog/2026-10-07", 0xa30f0, 0xa3170),
+        ("steam/2026-10-07", 0xa3180, 0xa3200),
     ];
 
     #[test]
-    fn the_accessor_resolves_on_every_build_in_bin() {
-        assert_eq!(ACCESSOR_RVA.map(|(build, _)| build), BUILDS);
-        for (build, rva) in ACCESSOR_RVA {
+    fn the_accessors_resolve_on_every_build_in_bin() {
+        assert_eq!(ACCESSOR_RVA.map(|(build, _, _)| build), BUILDS);
+        for (build, squad, human) in ACCESSOR_RVA {
             let Some(mapped) = reference(build, "logic.dll") else {
                 continue;
             };
-            assert_eq!(resolve(&Image::mapped(&mapped)), Ok(rva), "{build}");
+            let image = Image::mapped(&mapped);
+            assert_eq!(resolve(&image, SQUAD_AI_FACET), Ok(squad), "{build}");
+            assert_eq!(resolve(&image, HUMAN_AI_FACET), Ok(human), "{build}");
         }
     }
 
     #[test]
     fn a_changed_accessor_or_type_method_is_refused() {
-        let (build, rva) = ACCESSOR_RVA[0];
+        let (build, rva, _) = ACCESSOR_RVA[0];
         let Some(mapped) = reference(build, "logic.dll") else {
             return;
         };
@@ -169,7 +204,7 @@ mod tests {
                 image: &changed,
                 base: mapped.base,
             };
-            assert!(resolve(&image).is_err(), "byte {at:#x}");
+            assert!(resolve(&image, SQUAD_AI_FACET).is_err(), "byte {at:#x}");
         }
     }
 }

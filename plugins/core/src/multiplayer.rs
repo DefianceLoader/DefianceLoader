@@ -29,6 +29,12 @@
 //!
 //! The message longer than the inline buffer is allocated with the game's own
 //! C runtime (`ucrtbase` `malloc`), which its `std::string` frees.
+//!
+//! Before hooking, Core checks that layout against the game's own function
+//! ([`result_layout`]): its stores through the result pointer must cover
+//! those fields and stay inside the 0x48 bytes. A build whose stores do not
+//! is not guarded, so the loader keeps every plugin that is not
+//! multiplayer-safe from starting.
 use crate::plan::{Kind, Plan, Write};
 use core::ffi::{c_char, c_void};
 use defiance_api::{Api, MultiplayerV1, LOG_INFO, LOG_WARN};
@@ -136,10 +142,131 @@ fn message_plan(api: &Api) -> Plan {
     }
 }
 
+/// The result bytes [`fail`] writes that the game's own function must also
+/// write: `connected`, the code, the string and the -1, the trailing qwords.
+/// The bytes between them are padding.
+const RESULT_FIELDS: [(i64, i64); 4] =
+    [(0, 1), (8, 0xc), (0x10, 0x34), (0x38, RESULT_BYTES as i64)];
+/// The longest function [`result_layout`] reads.
+const FUNCTION_BYTES: usize = 0x1000;
+
+/// The register the function at the start of `code` keeps its result
+/// pointer (rdx, the hidden return pointer after `this`) in: the first
+/// `mov reg, rdx` in its first 0x40 bytes. rsp, rbp, r12 and r13 do not
+/// count, since they take a SIB byte or a RIP-relative form as a base.
+fn result_register(code: &[u8]) -> Option<u8> {
+    let head = &code[..code.len().min(0x40)];
+    head.windows(3).find_map(|w| {
+        let (rex, opcode, modrm) = (w[0], w[1], w[2]);
+        if rex & 0xf8 != 0x48 || modrm >> 6 != 3 {
+            return None;
+        }
+        let (reg, rm) = (
+            (modrm >> 3 & 7) | (rex & 4) << 1,
+            (modrm & 7) | (rex & 1) << 3,
+        );
+        let register = match opcode {
+            0x8b if rm == 2 => reg,
+            0x89 if reg == 2 => rm,
+            _ => return None,
+        };
+        (!matches!(register & 7, 4 | 5)).then_some(register)
+    })
+}
+
+/// The store through `base` whose opcode starts at `code[at]`, as (offset,
+/// width), reading a REX and a 66/f2/f3 prefix from the bytes before it.
+fn store_at(code: &[u8], at: usize, base: u8) -> Option<(i64, i64)> {
+    let before = |n: usize| at.checked_sub(n).map(|i| code[i]);
+    let (rex, prefix_at) = match before(1) {
+        Some(b @ 0x40..=0x4f) => (b, 2),
+        _ => (0, 1),
+    };
+    let prefix = before(prefix_at).filter(|b| matches!(b, 0x66 | 0xf2 | 0xf3));
+    if (rex & 1) << 3 != base & 8 {
+        return None;
+    }
+    let wide = rex & 8 != 0;
+    let (width, modrm_at) = match (code[at], code.get(at + 1)?) {
+        (0x88, _) => (1, at + 1),
+        (0x89, _) if wide => (8, at + 1),
+        (0x89, _) if prefix == Some(0x66) => (2, at + 1),
+        (0x89, _) => (4, at + 1),
+        (0xc6, &m) if m >> 3 & 7 == 0 => (1, at + 1),
+        (0xc7, &m) if m >> 3 & 7 == 0 => (if wide { 8 } else { 4 }, at + 1),
+        (0x0f, 0x11) => (
+            match prefix {
+                Some(0xf2) => 8,
+                Some(0xf3) => 4,
+                _ => 16,
+            },
+            at + 2,
+        ),
+        (0x0f, 0x29) => (16, at + 2),
+        (0x0f, 0x7f) if prefix.is_some_and(|p| p != 0xf2) => (16, at + 2),
+        (0x0f, 0xd6) if prefix == Some(0x66) => (8, at + 2),
+        _ => return None,
+    };
+    let modrm = *code.get(modrm_at)?;
+    if modrm & 7 != base & 7 {
+        return None;
+    }
+    let offset = match modrm >> 6 {
+        0 => 0,
+        1 => *code.get(modrm_at + 1)? as i8 as i64,
+        2 => i32::from_le_bytes(code.get(modrm_at + 1..modrm_at + 5)?.try_into().ok()?) as i64,
+        _ => return None,
+    };
+    Some((offset, width))
+}
+
+/// Whether the function at the start of `code` writes the result [`fail`]
+/// writes: every store through its result pointer, up to its `ret` and the
+/// int3 padding after it, stays inside the 0x48 bytes and together they
+/// cover [`RESULT_FIELDS`]. The scan reads every byte offset, so it can take
+/// operand bytes for a store; one that falls outside the result refuses, so
+/// a misreading refuses the guard rather than passing it.
+pub(super) fn result_layout(code: &[u8]) -> Result<(), String> {
+    let base = result_register(code).ok_or("the result pointer's register was not found")?;
+    let end = code
+        .windows(2)
+        .position(|w| w == [0xc3, 0xcc])
+        .ok_or("the function's end was not found")?;
+    let mut covered = [false; RESULT_BYTES];
+    for at in 0..end {
+        let Some((offset, width)) = store_at(&code[..end], at, base) else {
+            continue;
+        };
+        if offset < 0 || offset + width > RESULT_BYTES as i64 {
+            return Err(format!("a {width}-byte store at {offset:+#x}"));
+        }
+        covered[offset as usize..(offset + width) as usize].fill(true);
+    }
+    match RESULT_FIELDS
+        .iter()
+        .flat_map(|&(start, end)| start..end)
+        .find(|&i| !covered[i as usize])
+    {
+        Some(i) => Err(format!("+{i:#x} is never written")),
+        None => Ok(()),
+    }
+}
+
+/// [`result_layout`] for the game's function at `address`, read as it was
+/// before any hook.
+fn check_layout(api: &Api, address: usize) -> Result<(), String> {
+    let (_, base, size) =
+        crate::plan::location(api, address).ok_or("the function is outside the game's modules")?;
+    let length = FUNCTION_BYTES.min(base + size - address);
+    let code = crate::plan::original(address, length).ok_or("the function could not be read")?;
+    result_layout(&code)
+}
+
 /// The lobby connection's guard at `address`, then the refusal message's
-/// lookup; empty without the loader's service or the game's malloc.
+/// lookup; empty without the loader's service or the game's malloc, or when
+/// the game's result layout is not the one [`fail`] writes.
 pub(super) fn plan(api: &Api, address: usize) -> Plan {
-    if !guard_available() {
+    if !guard_available() || check_layout(api, address).is_err() {
         return Plan::default();
     }
     let mut writes = vec![guard(address)];
@@ -175,7 +302,7 @@ fn game_malloc() -> Option<Malloc> {
     if module.is_null() {
         return None;
     }
-    let malloc = unsafe { GetProcAddress(module, b"malloc\0".as_ptr()) };
+    let malloc = unsafe { GetProcAddress(module, c"malloc".as_ptr().cast()) };
     (!malloc.is_null()).then(|| unsafe { core::mem::transmute::<*mut c_void, Malloc>(malloc) })
 }
 
@@ -267,8 +394,9 @@ fn say(api: &Api, level: u32, text: &str) {
 }
 
 /// Hook the lobby connection at `address`, during Core's `init`. Without the
-/// loader's service or the game's allocator the guard is not installed and
-/// the log says so; multiplayer then behaves as it does without plugins.
+/// loader's service, the game's allocator or the result layout [`fail`]
+/// writes, the guard is not installed and the log says so; the loader then
+/// starts no plugin that is not multiplayer-safe.
 pub fn install(api: &Api, address: usize) {
     let _ = LOG.set(api.log);
     let Some(service) = (unsafe { defiance_feature_sdk::services::multiplayer() }) else {
@@ -289,6 +417,17 @@ pub fn install(api: &Api, address: usize) {
         return;
     };
     let _ = MALLOC.set(malloc);
+    if let Err(reason) = check_layout(api, address) {
+        say(
+            api,
+            LOG_WARN,
+            &format!(
+                "multiplayer: the lobby connection's result is not the layout Core writes ({reason}); \
+                 online play is not guarded, so plugins that are not multiplayer-safe do not start"
+            ),
+        );
+        return;
+    }
     let guard = Plan {
         writes: vec![guard(address)],
     };
@@ -355,6 +494,67 @@ mod tests {
         assert!(LOOKUP_PATTERNS.iter().all(|pattern| pattern
             .split_whitespace()
             .all(|b| b == "??" || u8::from_str_radix(b, 16).is_ok())));
+    }
+
+    /// A function shaped like the lobby connection's: it saves `rdx` in
+    /// `rdi` and writes `stores` through it, then returns.
+    fn function(stores: &[&[u8]]) -> Vec<u8> {
+        let mut code = vec![0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x8b, 0xfa];
+        stores
+            .iter()
+            .for_each(|store| code.extend_from_slice(store));
+        code.extend_from_slice(&[0x48, 0x8b, 0xc7, 0xc3, 0xcc, 0xcc]);
+        code
+    }
+
+    const STORES: [&[u8]; 7] = [
+        &[0xc6, 0x07, 0x01],                         // mov byte [rdi], 1
+        &[0xc7, 0x47, 0x08, 0x04, 0x00, 0x00, 0x00], // mov dword [rdi+8], 4
+        &[0x0f, 0x11, 0x47, 0x10],                   // movups [rdi+0x10], xmm0
+        &[0x0f, 0x11, 0x4f, 0x20],                   // movups [rdi+0x20], xmm1
+        &[0x44, 0x89, 0x7f, 0x30],                   // mov [rdi+0x30], r15d
+        &[0x48, 0x89, 0x47, 0x38],                   // mov [rdi+0x38], rax
+        &[0x48, 0x89, 0x47, 0x40],                   // mov [rdi+0x40], rax
+    ];
+
+    #[test]
+    fn the_result_layout_is_the_one_fail_writes() {
+        assert_eq!(result_layout(&function(&STORES)), Ok(()));
+        // A store through another register is not the result's.
+        let other: &[u8] = &[0x48, 0x89, 0x46, 0x48]; // mov [rsi+0x48], rax
+        assert_eq!(
+            result_layout(&function(&[&STORES[..], &[other]].concat())),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_field_the_game_does_not_write_refuses() {
+        let stores: Vec<&[u8]> = STORES.iter().copied().filter(|s| s[2] != 0x7f).collect();
+        assert_eq!(
+            result_layout(&function(&stores)),
+            Err("+0x30 is never written".into())
+        );
+    }
+
+    #[test]
+    fn a_store_past_the_result_refuses() {
+        let past: &[u8] = &[0x48, 0x89, 0x47, 0x48]; // mov [rdi+0x48], rax
+        assert!(result_layout(&function(&[&STORES[..], &[past]].concat()))
+            .unwrap_err()
+            .contains("+0x48"));
+        let below: &[u8] = &[0x88, 0x47, 0xf8]; // mov [rdi-8], al
+        assert!(result_layout(&function(&[&STORES[..], &[below]].concat())).is_err());
+    }
+
+    #[test]
+    fn a_function_without_the_result_pointer_refuses() {
+        let mut code = function(&STORES);
+        code[5..8].copy_from_slice(&[0x48, 0x8b, 0xf9]); // mov rdi, rcx
+        assert!(result_layout(&code).is_err());
+        let mut endless = function(&STORES);
+        endless.truncate(endless.len() - 3);
+        assert!(result_layout(&endless).is_err());
     }
 
     #[test]

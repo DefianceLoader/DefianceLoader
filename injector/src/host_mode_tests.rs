@@ -169,7 +169,12 @@ fn remote_process_fixture() {
     let Ok(marker) = std::env::var(CHILD_MARKER) else {
         return;
     };
-    std::fs::write(marker, std::process::id().to_string()).unwrap();
+    // The parent polls for the marker's existence, so it must appear with its
+    // contents already written: write a sibling file, then rename it into place.
+    let marker = PathBuf::from(marker);
+    let partial = marker.with_extension("pid.partial");
+    std::fs::write(&partial, std::process::id().to_string()).unwrap();
+    std::fs::rename(&partial, &marker).unwrap();
     let mut stop = String::new();
     std::io::stdin().read_line(&mut stop).unwrap();
     assert_eq!(stop.trim(), "stop");

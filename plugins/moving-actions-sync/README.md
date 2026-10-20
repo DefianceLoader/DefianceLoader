@@ -42,7 +42,7 @@ replacing any existing plugin:
 
 Requires ABI 5 DefianceLoader and the existing `defiance.moving-actions`
 plugin. This companion is off by default; set `enabled = true` under
-`[defiance.moving-actions-sync]` in `DefianceLoader/config/infantry.ini`.
+`[defiance.moving-actions-sync]` in `DefianceLoader/config/settings.ini`.
 Restart the game;
 avoid relying on hot reload for this comparison. The loader log reports
 `moving weapon sync installed: ...`.
@@ -59,7 +59,7 @@ The companion `defiance.moving-actions-animation` supplies the locomotion leg
 overlay during throws and weapon switches.
 
 To disable this companion, set `enabled = false` under
-`[defiance.moving-actions-sync]` in `DefianceLoader/config/infantry.ini`, then
+`[defiance.moving-actions-sync]` in `DefianceLoader/config/settings.ini`, then
 restart, or remove only this companion's two files while the game is closed.
 The original movement plugin and all other plugins remain installed.
 
@@ -79,3 +79,11 @@ reproduces the stale-model hitch, checks the built plugin repairs it, verifies
 normal switches and grenade gates, and checks that an unresolved build
 installs nothing and that a refused hook fails initialization.
 It does not touch the installed game or validate rendered animation in-game.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| logic.dll | human_gunner_update_selected_action_transition | function entry | 0x2d8f40 |

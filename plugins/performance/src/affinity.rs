@@ -25,6 +25,7 @@
 use crate::plan::{Kind, Plan, Write};
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 
 /// `call [GetCurrentThread]; mov edx, 1; mov rcx, rax; call
 /// [SetThreadAffinityMask]`, in `galileo.dll`'s timer setup (GOG 2026-09-14
@@ -122,7 +123,7 @@ pub fn choose_mask(mode: Mode, available: u64, cores: &[u64]) -> u64 {
     if available == 0 || mode == Mode::All {
         return available;
     }
-    let first = available & available.wrapping_neg();
+    let first = available.isolate_lowest_one();
     let first_core = cores
         .iter()
         .copied()
@@ -373,7 +374,7 @@ fn apply(mode: Mode) -> Result<(u16, u64), String> {
     result
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     let say = |level, text: &str| super::say(api, level, &format!("main thread: {text}"));
     let mode = Mode::parse(setting);
     if mode == Mode::Engine {
@@ -381,10 +382,15 @@ pub fn install(api: &Api, setting: &str) {
             LOG_INFO,
             "left on the engine's CPU 0 (main_thread_cpus = engine)",
         );
-        return;
+        return Feature::Off;
     }
     let removed = remove_pin(api, setting);
-    match (apply(mode), removed) {
+    let applied = apply(mode);
+    let feature = match &applied {
+        Ok(_) => Feature::Active,
+        Err(e) => Feature::Refused(e.to_string()),
+    };
+    match (applied, removed) {
         (Ok((group, mask)), Ok(())) => say(
             LOG_INFO,
             &format!("CPUs {mask:#x} in group {group} (the engine's pin is removed)"),
@@ -401,6 +407,7 @@ pub fn install(api: &Api, setting: &str) {
         ),
         (Err(e), Err(pin)) => say(LOG_WARN, &format!("{e}, and {pin}; left on CPU 0")),
     }
+    feature
 }
 
 #[cfg(test)]
@@ -444,10 +451,7 @@ mod tests {
     #[test]
     fn spread_uses_the_full_width() {
         // 32 cores, 64 threads: CPUs above 31 stay in the mask.
-        assert_eq!(
-            choose_mask(Mode::Spread, u64::MAX, &cores(32, 2)),
-            u64::MAX & !0x3
-        );
+        assert_eq!(choose_mask(Mode::Spread, u64::MAX, &cores(32, 2)), !0x3);
     }
 
     #[test]

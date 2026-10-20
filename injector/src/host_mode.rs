@@ -199,7 +199,7 @@ fn export_rva(
     }
     let nt = word(&dos, 0x3c)?;
     let header = get(nt, 24 + 120)?;
-    if &header[..4] != b"PE\0\0" || &header[24..26] != [0x0b, 0x02] {
+    if &header[..4] != b"PE\0\0" || header[24..26] != [0x0b, 0x02] {
         return Err("loader requires a 64-bit PE image".into());
     }
     if word(&header, 24 + 108)? == 0 {

@@ -29,6 +29,13 @@ already started it.
     python tools/stage.py --game "..." --dry-run
     python tools/stage.py --game "..." --uninstall
     python tools/stage.py --plugins-only --extra plugins/some-plugin:some_plugin_dll_stem
+    python tools/stage.py --build --only expanded-ammo-menu core
+
+`--only` stages just the named plugins (and their manifests), without the
+proxy, the companions or any other plugin; with `--build` it builds only
+their workspaces first. A plugin whose manifest does not set `hot_reload` is
+loaded in place, so its DLL cannot be replaced while the game runs; the
+copy then stops with that reason.
 
 `--game` may be left out if DEFIANCE_GAME_DIR is set; it may be repeated to
 stage into several installs. Without `--game`, every directory in
@@ -43,6 +50,7 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -96,10 +104,15 @@ STANDALONE = [
     ("plugins/vehicle-arrival", "defiance_plugin_vehicle_arrival"),
     ("plugins/experience-levels", "defiance_plugin_experience_levels"),
     ("plugins/deployed-repair", "defiance_plugin_deployed_repair"),
+    ("plugins/supply-radius", "defiance_plugin_supply_radius"),
+    ("plugins/table-merge", "defiance_plugin_table_merge"),
     ("plugins/cover-markers", "defiance_plugin_cover_markers"),
     ("plugins/weapon-drops", "defiance_plugin_weapon_drops"),
     *MOVING_ACTIONS,
 ]
+# Private plugins, built and staged like `STANDALONE` for testing in game but
+# not packaged or released until they are verified there.
+PRIVATE_STANDALONE = []
 
 
 def game_root(path):
@@ -137,7 +150,7 @@ def is_our_mod(mod_dir, name=MOD_NAME):
 def standalone_pairs():
     """The built standalone plugin (DLL, committed manifest) pairs, when present."""
     pairs = []
-    for workspace, stem in STANDALONE:
+    for workspace, stem in STANDALONE + PRIVATE_STANDALONE:
         dll = ROOT / workspace / "target/release" / (stem + ".dll")
         manifest = ROOT / workspace / (stem + ".plugin.json")
         if dll.is_file() and manifest.is_file():
@@ -148,9 +161,9 @@ def standalone_pairs():
 def extra_pairs(specs):
     """The (DLL, manifest) pairs for `--extra WORKSPACE:STEM` plugins.
 
-    These are plugins outside `STANDALONE`, such as private test plugins. The
-    workspace is relative to the repository root. Both the built DLL and the
-    manifest beside the workspace must exist.
+    These are plugins outside `STANDALONE` and `PRIVATE_STANDALONE`, such as
+    private test plugins. The workspace is relative to the repository root.
+    Both the built DLL and the manifest beside the workspace must exist.
     """
     pairs = []
     for spec in specs:
@@ -164,6 +177,58 @@ def extra_pairs(specs):
                 raise SystemExit(f"--extra {spec!r}: {path} is missing; build it first")
         pairs.append((dll, manifest))
     return pairs
+
+
+def plugin_stem(name):
+    """`regroup`, `defiance-plugin-regroup` and `defiance_plugin_regroup` all
+    name `defiance_plugin_regroup`."""
+    stem = name.strip().lower().replace("-", "_")
+    if stem.endswith(".dll"):
+        stem = stem[: -len(".dll")]
+    return stem if stem.startswith("defiance_plugin_") else "defiance_plugin_" + stem
+
+
+def select(names, source):
+    """The plugins `--only` names: a list of (DLL, manifest, cargo build
+    arguments) triples, the DLL possibly not built yet.
+
+    A standalone plugin is built from its own workspace; one of the main
+    workspace (`defiance_plugin_core`) is built with the whole workspace, as
+    `mise run loader` builds it, so its dependencies keep the same features.
+    """
+    workspaces = {stem: workspace for workspace, stem in STANDALONE + PRIVATE_STANDALONE}
+    chosen = []
+    for name in names:
+        stem = plugin_stem(name)
+        if any(stem == entry[0].stem for entry in chosen):
+            continue
+        if stem in workspaces:
+            workspace = ROOT / workspaces[stem]
+            chosen.append((workspace / "target/release" / (stem + ".dll"),
+                           workspace / (stem + ".plugin.json"),
+                           ["build", "--release", "--manifest-path",
+                            str(workspace / "Cargo.toml")]))
+        elif (ROOT / "plugins" / stem[len("defiance_plugin_"):].replace("_", "-")
+              / "Cargo.toml").is_file() or (source / (stem + ".dll")).is_file():
+            chosen.append((source / (stem + ".dll"), source / (stem + ".plugin.json"),
+                           ["build", "--release"]))
+        else:
+            known = sorted(s[len("defiance_plugin_"):] for s in workspaces)
+            raise SystemExit(f"--only {name!r}: no plugin {stem}; standalone plugins are "
+                             + ", ".join(known))
+    return chosen
+
+
+def cargo_build(chosen):
+    """Run each distinct cargo build the chosen plugins need, in order."""
+    done = []
+    for _, _, arguments in chosen:
+        if arguments in done:
+            continue
+        done.append(arguments)
+        print("$ cargo " + " ".join(arguments), flush=True)
+        if subprocess.run(["cargo", *arguments], cwd=ROOT).returncode:
+            raise SystemExit(f"cargo {' '.join(arguments)} failed")
 
 
 def proxy_name():
@@ -241,7 +306,7 @@ def plugin_directory(game):
 
 class Staging:
     def __init__(self, game, source, force, dry, extra_plugins=(), companion=True,
-                 expect_standalone=False):
+                 expect_standalone=False, only=None):
         self.game = game
         self.source = source
         self.force = force
@@ -258,6 +323,10 @@ class Staging:
             if dll.name.lower() not in {plugin.name.lower() for plugin in staged}:
                 staged.append(dll)
                 manifests[dll] = manifest
+        # `only`: the DLL names to stage, leaving every other plugin alone.
+        if only is not None:
+            names = {name.lower() for name in only}
+            staged = [plugin for plugin in staged if plugin.name.lower() in names]
         self.plugins = staged
         self.manifests = [manifests[plugin] for plugin in staged if manifests[plugin].is_file()]
         self.real = proxy_name()
@@ -291,7 +360,15 @@ class Staging:
             # half-written DLL.
             partial = destination.with_name(destination.name + ".partial")
             shutil.copy2(source, partial)
-            os.replace(partial, destination)
+            try:
+                os.replace(partial, destination)
+            except PermissionError:
+                partial.unlink()
+                # The game maps a plugin in place unless its manifest sets
+                # hot_reload, and Windows refuses to replace a mapped file.
+                raise SystemExit(f"{destination} is in use: the running game loaded it in "
+                                 "place (its manifest does not set hot_reload). Close the "
+                                 "game and stage again.")
 
     def install_plugins(self):
         """Copy only the plugin DLLs and their manifests: the hot-reload
@@ -333,7 +410,7 @@ class Staging:
             print("  warning: no plugin DLLs were built; the loader will do nothing")
         if self.expect_standalone:
             present = {plugin.stem for plugin, _ in self.extra_plugins}
-            missing = [stem for _, stem in STANDALONE if stem not in present]
+            missing = [stem for _, stem in STANDALONE + PRIVATE_STANDALONE if stem not in present]
             if missing:
                 print(f"  warning: standalone plugin(s) not built: {', '.join(missing)}; run mise run loader")
         for plugin in self.plugins:
@@ -444,7 +521,17 @@ def main(argv):
     parser.add_argument("--extra", action="append", default=[], metavar="WORKSPACE:STEM",
                         help="also stage WORKSPACE/target/release/STEM.dll and WORKSPACE/STEM.plugin.json "
                              "(repeatable; for plugins outside the standalone list)")
+    parser.add_argument("--only", action="extend", nargs="+", default=[], metavar="PLUGIN",
+                        help="stage only these plugins and their manifests, nothing else "
+                             "(implies --plugins-only; a name like expanded-ammo-menu, "
+                             "core or defiance_plugin_regroup)")
+    parser.add_argument("--build", action="store_true",
+                        help="with --only, build those plugins first")
     args = parser.parse_args(argv)
+    if args.build and not args.only:
+        parser.error("--build needs --only")
+    if args.only and args.uninstall:
+        parser.error("--only stages; it does not uninstall")
 
     games = args.game or game_dirs_from_env()
     if not games:
@@ -453,6 +540,12 @@ def main(argv):
         game = bin_directory(path)
         if not game.is_dir():
             parser.error(f"{game} is not a directory")
+    chosen = select(args.only, pathlib.Path(args.source)) if args.only else []
+    if args.build:
+        cargo_build(chosen)
+    for dll, manifest, _ in chosen:
+        if not dll.is_file():
+            raise SystemExit(f"{dll} is missing; build it first (or pass --build)")
     for path in games:
         game = bin_directory(path)
         if len(games) > 1:
@@ -460,10 +553,11 @@ def main(argv):
         staging = Staging(game, pathlib.Path(args.source), args.force, args.dry_run,
                           extra_plugins=standalone_pairs() + extra_pairs(args.extra),
                           expect_standalone=True,
-                          companion=not args.plugins_only)
+                          companion=not (args.plugins_only or args.only),
+                          only=[dll.name for dll, _, _ in chosen] if chosen else None)
         if args.uninstall:
             staging.uninstall()
-        elif args.plugins_only:
+        elif args.plugins_only or args.only:
             staging.install_plugins()
         else:
             staging.install()

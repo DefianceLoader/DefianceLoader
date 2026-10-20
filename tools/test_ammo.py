@@ -803,13 +803,16 @@ put(ui_block + ui_code.index(struct.pack("<Q", 0xaaaaaaaaaaaaaab8)), struct.pack
 enter = scratch(0x40)
 put(enter, asm(f"push rsi; sub rsp, 0x20; mov rsi, rdx; mov r11, {ui_block + ui_labels['attack_recipient']}; jmp r11"))
 RECIPIENT = ctypes.CFUNCTYPE(ctypes.c_uint8, ctypes.c_void_p, ctypes.c_void_p)(enter)
-# The recipient's AI: vt+368 the stock test (+8), ai_can_attack records what it
-# was asked and answers +9.
+# The recipient's AI: vt+368 the stock test (+8); ai_can_attack records a
+# target kind at +10/+14 and answers +9, records any kind (0xffffe7ff) at +15
+# and answers +a.
 stock_test = scratch(0x10)
 put(stock_test, asm("movzx eax, byte ptr [rcx + 8]; ret"))
-can_attack = scratch(0x20)
-put(can_attack, asm("mov dword ptr [rcx + 0x10], edx; mov byte ptr [rcx + 0x14], r8b; "
-                    "movzx eax, byte ptr [rcx + 9]; ret"))
+can_attack = scratch(0x40)
+put(can_attack, asm("cmp edx, 0xffffe7ff; je any; "
+                    "mov dword ptr [rcx + 0x10], edx; mov byte ptr [rcx + 0x14], r8b; "
+                    "movzx eax, byte ptr [rcx + 9]; ret; "
+                    "any: mov byte ptr [rcx + 0x15], r8b; movzx eax, byte ptr [rcx + 0xa]; ret"))
 recipient_vt = obj(0x400, [(0x368, stock_test), (b.REFERENCE_GAME_SYMBOLS["ai_can_attack"], can_attack)])
 # The command's target: +130 a reference whose +10 is the entity; entity vt+b0
 # -> facets, facets+18 -> vt+68, the kind.
@@ -818,15 +821,21 @@ put(kind_of, asm("mov eax, 0x10; ret"))
 target_facet = obj(0x10, [(0, obj(0x70, [(0x68, kind_of)]))])
 target = obj(0x20, [(0, obj(0xc0, [(0xb0, RET8)])), (8, obj(0x20, [(0x18, target_facet)]))])
 command = obj(0x140, [(0x130, obj(0x18, [(0x10, target)]))])
-def recipient(stock, capable):
+def recipient(stock, capable, any_kind=None):
     ai = obj(0x20, [(0, recipient_vt)])
-    put(ai + 8, bytes([int(stock), int(capable)]))
+    put(ai + 8, bytes([int(stock), int(capable), int(capable if any_kind is None else any_kind)]))
     return ai
 ai = recipient(True, True)
 check("a recipient that can attack with enabled ammunition is ordered", RECIPIENT(ai, command) == 1)
 check("it is asked about the target's kind with enabled ammunition only",
       dword(ai + 0x10) == 0x10 and byte(ai + 0x14) == 1)
 check("one whose every usable weapon is disabled is left out", RECIPIENT(recipient(True, False), command) == 0)
+ai = recipient(True, False, True)
+check("one whose enabled ammunition only lacks the target's kind is forced to attack",
+      RECIPIENT(ai, command) == 1 and byte(ai + 0x15) == 1)
+ai = recipient(True, True)
+RECIPIENT(ai, command)
+check("any kind is not asked when the target's kind passes", byte(ai + 0x15) == 0)
 ai = recipient(False, True)
 check("the stock recipient test still decides first", RECIPIENT(ai, command) == 0 and dword(ai + 0x10) == 0)
 no_target = obj(0x140)
@@ -849,8 +858,11 @@ BUTTON = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p)(but
 pool_vt = obj(0x60, [(0x48, RET8)])
 ready_test = scratch(0x10)
 put(ready_test, asm("movzx eax, byte ptr [rcx + 8]; ret"))
+button_can_attack = scratch(0x20)
+put(button_can_attack, asm("mov dword ptr [rcx + 0x10], edx; mov byte ptr [rcx + 0x14], r8b; "
+                           "movzx eax, byte ptr [rcx + 9]; ret"))
 button_vt = obj(0x400, [(b.REFERENCE_GAME_SYMBOLS["ammo_pool_get"], RET20),
-                        (b.REFERENCE_GAME_SYMBOLS["ai_can_attack"], can_attack),
+                        (b.REFERENCE_GAME_SYMBOLS["ai_can_attack"], button_can_attack),
                         (b.REFERENCE_GAME_SYMBOLS["ai_attack_ready"], ready_test)])
 def button_unit(capable, ready=True):
     ai = obj(0x30, [(0, button_vt)])

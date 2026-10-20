@@ -8,7 +8,8 @@ The package is a zip with
                                  expanded-ammo-menu, squad-management-scroll,
                                  unit-inspection, ability-groups,
                                  legion-vehicle-hacking, cover-markers,
-                                 vehicle-arrival, deployed-repair, weapon-drops and moving actions
+                                 vehicle-arrival, deployed-repair, supply-radius,
+                                 table-merge, weapon-drops and moving actions
     mods/defiance_squad_scroll/  the scrolling companion UI mod, and
     mods/defiance_unit_inspection/  the unit-inspection reload bar mod, when
                                  the game directory is available to derive them
@@ -17,7 +18,8 @@ The package is a zip with
 The ZIP also includes README.md: the player guide (INSTALL.md), the only
 document shipped; the developer and plugin docs stay in the repository. Regroup,
 moving-actions and its companions, legion-vehicle-hacking, vehicle-arrival,
-deployed-repair, weapon-drops and vehicle-special-fire are included disabled by default;
+deployed-repair, supply-radius, table-merge, weapon-drops and vehicle-special-fire
+are included disabled by default;
 expanded-ammo-menu, squad-management-scroll and cover-markers are enabled by
 default, and squad-management-scroll needs its companion UI mod, which is derived from the installed game's
 paks. Extract to a
@@ -39,13 +41,17 @@ refuses to install its hooks until its generated companion data is present.
 The companion mods alone (data files derived from installed UI and animations;
 no code), for releases whose loader package is built without the game:
 
-    python tools/package.py --companion-only --game "C:\\Games\\...\\Defiance"
+    python tools/package.py --companion-only --version v1.9.0 --game "C:\\Games\\...\\Defiance"
+
+writes out/defiance-companion-data-v1.9.0.zip, named like the release's loader
+zips; without --version it is out/defiance-companion-data.zip.
 """
 import argparse
 import hashlib
 import json
 import os
 import pathlib
+import re
 import sys
 import zipfile
 
@@ -63,6 +69,8 @@ LEGION_VEHICLE_HACKING_DLL = "defiance_plugin_legion_vehicle_hacking.dll"
 VEHICLE_ARRIVAL_DLL = "defiance_plugin_vehicle_arrival.dll"
 EXPERIENCE_LEVELS_DLL = "defiance_plugin_experience_levels.dll"
 DEPLOYED_REPAIR_DLL = "defiance_plugin_deployed_repair.dll"
+SUPPLY_RADIUS_DLL = "defiance_plugin_supply_radius.dll"
+TABLE_MERGE_DLL = "defiance_plugin_table_merge.dll"
 COVER_MARKERS_DLL = "defiance_plugin_cover_markers.dll"
 WEAPON_DROPS_DLL = "defiance_plugin_weapon_drops.dll"
 EXCLUDED = {"defiance_plugin_pickup.dll", "defiance_plugin_example.dll", REGROUP_DLL,
@@ -73,6 +81,7 @@ PRIVATE_WORDS = ("testing", "god_mode", "god-mode", "godmode", "cheat")
 # Feature plugins ship the manifest committed beside their crate as
 # plugins/<crate>/<stem>.plugin.json; `manifest-gen` stages it beside the DLL.
 FEATURE_PREFIX = "defiance_plugin_feature_"
+COMPANION_ARCHIVE = "defiance-companion-data"
 
 
 def committed_feature_manifest(stem):
@@ -102,6 +111,15 @@ def companion_mods(game):
         except ValueError as error:
             raise ValueError(f"{directory}: {error}") from error
     return entries
+
+
+def companion_archive_name(version=None):
+    """The companion archive's file name, carrying the release tag when given."""
+    if version is None:
+        return COMPANION_ARCHIVE + ".zip"
+    if not re.fullmatch(r"v\d+(\.\d+)*", version):
+        raise ValueError(f"--version must be a release tag such as v1.9.0, not {version!r}")
+    return f"{COMPANION_ARCHIVE}-{version}.zip"
 
 
 def exe_startup_readme(readme):
@@ -161,6 +179,10 @@ def main(argv):
                         default=ROOT / "plugins/experience-levels/target/release" / EXPERIENCE_LEVELS_DLL)
     parser.add_argument("--deployed-repair-dll", type=pathlib.Path,
                         default=ROOT / "plugins/deployed-repair/target/release" / DEPLOYED_REPAIR_DLL)
+    parser.add_argument("--supply-radius-dll", type=pathlib.Path,
+                        default=ROOT / "plugins/supply-radius/target/release" / SUPPLY_RADIUS_DLL)
+    parser.add_argument("--table-merge-dll", type=pathlib.Path,
+                        default=ROOT / "plugins/table-merge/target/release" / TABLE_MERGE_DLL)
     parser.add_argument("--cover-markers-dll", type=pathlib.Path,
                         default=ROOT / "plugins/cover-markers/target/release" / COVER_MARKERS_DLL)
     parser.add_argument("--weapon-drops-dll", type=pathlib.Path,
@@ -172,10 +194,16 @@ def main(argv):
                         help="game directory (or its bin) for generated companion mods")
     parser.add_argument("--companion-only", action="store_true",
                         help="package only generated companion mods (needs --game); "
-                             "default --out out/defiance-squad-scroll-ui.zip")
+                             "default --out out/defiance-companion-data[-VERSION].zip")
+    parser.add_argument("--version", default=None,
+                        help="release tag (e.g. v1.9.0) for the --companion-only archive name")
     args = parser.parse_args(argv)
 
     if args.companion_only:
+        try:
+            archive_name = companion_archive_name(args.version)
+        except ValueError as error:
+            parser.error(str(error))
         game = game_root(args.game)
         if game is None:
             parser.error("--companion-only needs --game (or DEFIANCE_GAME_DIR): the mod is "
@@ -184,7 +212,7 @@ def main(argv):
             mod = companion_mods(game)
         except ValueError as error:
             parser.error(f"could not build companion mods: {error}")
-        out = pathlib.Path(args.out or ROOT / "out" / "defiance-squad-scroll-ui.zip")
+        out = pathlib.Path(args.out or ROOT / "out" / archive_name)
         out.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as package:
             for name, data in mod.items():
@@ -223,6 +251,10 @@ def main(argv):
          ROOT / "plugins/experience-levels/defiance_plugin_experience_levels.plugin.json", "false"),
         (pathlib.Path(args.deployed_repair_dll),
          ROOT / "plugins/deployed-repair/defiance_plugin_deployed_repair.plugin.json", "false"),
+        (pathlib.Path(args.supply_radius_dll),
+         ROOT / "plugins/supply-radius/defiance_plugin_supply_radius.plugin.json", "false"),
+        (pathlib.Path(args.table_merge_dll),
+         ROOT / "plugins/table-merge/defiance_plugin_table_merge.plugin.json", "false"),
         (pathlib.Path(args.cover_markers_dll),
          ROOT / "plugins/cover-markers/defiance_plugin_cover_markers.plugin.json", "true"),
         (pathlib.Path(args.weapon_drops_dll),

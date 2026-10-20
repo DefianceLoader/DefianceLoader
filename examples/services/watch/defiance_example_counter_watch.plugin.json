@@ -1,4 +1,5 @@
 {
+  "$schema": "../../../schema/plugin.schema.json",
   "schema": 1,
   "id": "example.counter-watch",
   "dll": "defiance_example_counter_watch.dll",

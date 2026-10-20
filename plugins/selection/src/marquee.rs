@@ -27,7 +27,7 @@ fn key_state() -> usize {
     if module.is_null() {
         return 0;
     }
-    unsafe { GetProcAddress(module, b"GetAsyncKeyState\0".as_ptr()) as usize }
+    unsafe { GetProcAddress(module, c"GetAsyncKeyState".as_ptr().cast()) as usize }
 }
 
 /// Fill the cell for `setting`.

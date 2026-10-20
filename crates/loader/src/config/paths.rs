@@ -28,6 +28,12 @@ pub const DEFAULT_ROOT: &str = "../DefianceLoader";
 pub const DEFAULT_PLUGINS: &str = "plugins";
 pub const CONFIG_DIR: &str = "config";
 pub const LOG_DIR: &str = "logs";
+/// The `[loader]` setting naming further plugin folders; see
+/// [`parse_extra_plugin_dirs`].
+pub const EXTRA_PLUGIN_DIRS: &str = "extra_plugin_dirs";
+/// Separates the folders in [`EXTRA_PLUGIN_DIRS`]. `;` starts an INI comment
+/// in an unquoted value, and no Windows path can hold `|`.
+pub const EXTRA_PLUGIN_DIRS_SEPARATOR: char = '|';
 
 /// The bootstrap keys this version understands. Anything else is kept and
 /// reported rather than acted on.
@@ -46,6 +52,10 @@ pub struct Paths {
     /// Whether `plugin_dir` came from the legacy `plugins` override rather than
     /// `root/plugins`.
     pub plugin_override: bool,
+    /// Further folders scanned like `plugin_dir`, after it and in the order
+    /// listed, from `[loader] extra_plugin_dirs`. Empty from [`Paths::resolve`];
+    /// `config::read` fills it from `settings.ini` before it builds the catalog.
+    pub extra_plugin_dirs: Vec<PathBuf>,
     /// The bootstrap file's own path.
     pub bootstrap: PathBuf,
     /// A best-effort log beside the executable, used when `log_dir` cannot be
@@ -155,12 +165,66 @@ impl Paths {
             log_dir: root.join(LOG_DIR),
             plugin_dir,
             plugin_override,
+            extra_plugin_dirs: Vec::new(),
             root,
             bootstrap: exe_dir.join(BOOTSTRAP_FILE),
             fallback_log: exe_dir.join(FALLBACK_LOG_FILE),
         };
         (paths, warnings)
     }
+
+    /// Every folder plugins are discovered in: `plugin_dir` first, then each
+    /// extra folder in the order listed. Discovery keeps the first plugin of
+    /// each id, so this order decides which copy loads.
+    pub fn plugin_dirs(&self) -> Vec<PathBuf> {
+        std::iter::once(self.plugin_dir.clone())
+            .chain(self.extra_plugin_dirs.iter().cloned())
+            .collect()
+    }
+}
+
+/// The folders in an `extra_plugin_dirs` value: entries separated by
+/// [`EXTRA_PLUGIN_DIRS_SEPARATOR`], trimmed, empty ones skipped. A relative
+/// entry is refused, since there is no folder it could sensibly be relative to
+/// that a plugin author would expect; so is a repeat, or the plugins folder
+/// itself (compared without case, as Windows does). A folder that does not
+/// exist is kept: discovery reports it, and hot reload picks it up once it
+/// appears. Returns the folders and a warning per refused entry.
+pub fn parse_extra_plugin_dirs(value: &str, plugin_dir: &Path) -> (Vec<PathBuf>, Vec<String>) {
+    let key = |path: &Path| {
+        path.to_string_lossy()
+            .replace('\\', "/")
+            .to_ascii_lowercase()
+    };
+    let mut seen = vec![key(plugin_dir)];
+    let mut dirs = Vec::new();
+    let mut warnings = Vec::new();
+    for raw in value.split(EXTRA_PLUGIN_DIRS_SEPARATOR) {
+        let raw = raw.trim();
+        if raw.is_empty() {
+            continue;
+        }
+        let path = Path::new(raw);
+        if !path.is_absolute() {
+            warnings.push(format!(
+                "[loader] {EXTRA_PLUGIN_DIRS}: `{raw}` is not an absolute path and is ignored; \
+                 name the folder in full, e.g. D:/dev/my-plugin/target/release"
+            ));
+            continue;
+        }
+        let path = normalize(path);
+        if seen.contains(&key(&path)) {
+            warnings.push(format!(
+                "[loader] {EXTRA_PLUGIN_DIRS}: {} is listed more than once, or is the plugins \
+                 folder; it is scanned once",
+                path.display()
+            ));
+            continue;
+        }
+        seen.push(key(&path));
+        dirs.push(path);
+    }
+    (dirs, warnings)
 }
 
 #[cfg(test)]
@@ -244,6 +308,45 @@ mod tests {
         let error = locate_exe_dir(&game).unwrap_err();
         assert!(error.contains(GAME_EXE), "{error}");
         assert!(locate_exe_dir(&game.join("missing")).is_err());
+    }
+
+    #[test]
+    fn extra_plugin_dirs_follow_the_plugins_folder_in_order() {
+        let (mut paths, _) = Paths::resolve(&exe(), &parse(""));
+        assert!(paths.extra_plugin_dirs.is_empty());
+        assert_eq!(paths.plugin_dirs(), vec![paths.plugin_dir.clone()]);
+        let (dirs, warnings) = parse_extra_plugin_dirs(
+            " D:/dev/b/target/release | | C:\\dev\\a\\out ",
+            &paths.plugin_dir,
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            dirs,
+            vec![
+                PathBuf::from("D:/dev/b/target/release"),
+                PathBuf::from("C:/dev/a/out"),
+            ]
+        );
+        paths.extra_plugin_dirs = dirs.clone();
+        assert_eq!(paths.plugin_dirs()[0], paths.plugin_dir);
+        assert_eq!(paths.plugin_dirs()[1..], dirs[..]);
+    }
+
+    #[test]
+    fn extra_plugin_dirs_refuse_relative_repeated_and_the_plugins_folder() {
+        let plugin_dir = PathBuf::from("C:/Game/DefianceLoader/plugins");
+        let (dirs, warnings) = parse_extra_plugin_dirs(
+            "dev/out|D:/Dev/Out|d:/dev/out/|c:/game/defianceloader/plugins|D:/Dev/Other",
+            &plugin_dir,
+        );
+        assert_eq!(
+            dirs,
+            vec![PathBuf::from("D:/Dev/Out"), PathBuf::from("D:/Dev/Other")]
+        );
+        assert_eq!(warnings.len(), 3, "{warnings:?}");
+        assert!(warnings[0].contains("`dev/out` is not an absolute path"));
+        assert!(warnings[1].contains("more than once"));
+        assert!(warnings[2].contains("more than once"));
     }
 
     #[test]

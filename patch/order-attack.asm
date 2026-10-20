@@ -22,7 +22,9 @@ attack_members:
 
 ; rcx members, rdx count, r8 the order handle's address; rax the kept count.
 ; Keep only members that can attack the target with enabled ammunition (AI
-; ai_can_attack(kind, 1), the cursor's own test before it offers attack). A
+; ai_can_attack(kind, 1), the cursor's own test before it offers attack) or
+; that have enabled ammunition for any kind (ai_can_attack(0xffffe7ff, 1)): a
+; forced attack on a kind the ammo_class leaves out stays the player's call. A
 ; soldier whose every weapon is disabled would otherwise fire the round
 ; already chambered, then stop. A ground target (kind 0x800) keeps the
 ; dispatcher's own gunner check. The order's target is read as the
@@ -73,8 +75,16 @@ capable_next:
     mov rcx, qword ptr [rax + 0x28]
     test rcx, rcx
     jz capable_keep
+    mov qword ptr [rsp + 0x20], rcx
     mov rax, qword ptr [rcx]
     mov edx, r14d
+    mov r8b, 1
+    call qword ptr [rax + {ai_can_attack}]    ; vt:logic/SquadAiFacet@Leonardo
+    test al, al
+    jnz capable_keep
+    mov rcx, qword ptr [rsp + 0x20]
+    mov rax, qword ptr [rcx]
+    mov edx, 0xffffe7ff
     mov r8b, 1
     call qword ptr [rax + {ai_can_attack}]    ; vt:logic/SquadAiFacet@Leonardo
     test al, al

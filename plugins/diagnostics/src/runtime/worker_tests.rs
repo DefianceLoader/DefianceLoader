@@ -309,7 +309,7 @@ fn worker_reloads_refuses_edits_disarms_on_delete_and_restarts() {
     let path = path.canonicalize().unwrap();
     set_config_path(path.to_str().unwrap());
     assert_eq!(
-        unsafe { defiance_feature_sdk::services::accept(&SERVICE_API) },
+        unsafe { defiance_plugin::services::accept(&SERVICE_API) },
         0
     );
 

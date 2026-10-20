@@ -105,18 +105,23 @@ def attack_order(kind):
     return words([handle])
 
 
-# ai_can_attack(kind, enabled only): record what was asked, answer from +8.
-AI_CAN_ATTACK = blob(asm("mov dword ptr [rcx + 0x10], edx; mov byte ptr [rcx + 0x14], r8b; "
-                         "movzx eax, byte ptr [rcx + 8]; ret"))
+# ai_can_attack(kind, enabled only): a target kind is recorded at +10/+14 and
+# answered from +8; any kind (0xffffe7ff) is recorded at +15 and answered from +9.
+AI_CAN_ATTACK = blob(asm("cmp edx, 0xffffe7ff; je any; "
+                         "mov dword ptr [rcx + 0x10], edx; mov byte ptr [rcx + 0x14], r8b; "
+                         "movzx eax, byte ptr [rcx + 8]; ret; "
+                         "any: mov byte ptr [rcx + 0x15], r8b; movzx eax, byte ptr [rcx + 9]; ret"))
 
 
 def armed(capable):
-    """An unmarked member whose AI answers ai_can_attack with `capable`."""
+    """An unmarked member whose AI answers ai_can_attack with `capable`: True
+    for the target's kind, "any" only for some other kind, False for none."""
     vt = [0] * 0x80
     vt[0x390 // 8] = AI_CAN_ATTACK
     ai = scratch(0x20)
     poke(ai, 0, words(vt))
-    poke(ai, 8, int(capable), 1)
+    poke(ai, 8, int(capable is True), 1)
+    poke(ai, 9, int(bool(capable)), 1)
     obj = entity()
     facets = blob(bytes(bytearray(0x60)), 0x60)
     poke(facets, 0x28, ai)
@@ -279,13 +284,15 @@ for feature, count_register, rva in [(8, "r13", 0x43bab9), (9, "rax", 0x43c6cd)]
             check(all(pin(m) == (0, 0) for m in members), "attack leaves prone members unpinned")
         if feature != 8 or handle_value:
             continue
-        # A member that cannot attack the target with enabled ammunition is
-        # left out: he would fire his chambered round, then stop. Ground
+        # A member with no enabled ammunition for any kind is left out: he
+        # would fire his chambered round, then stop. One whose enabled
+        # ammunition only lacks the target's kind is kept: forcing it is the
+        # player's call. Ground
         # targets (kind 0x800) keep the dispatcher's own check; so does an
         # order without a target.
         for kind, cell in [(0x10, attack_order(0x10)), (0x800, attack_order(0x800)),
                            (0x10, words([0]))]:
-            for capable in ([True, False, True], [False, False], [True]):
+            for capable in ([True, False, True], [False, False], [True], ["any", False, True]):
                 pairs = [armed(c) for c in capable]
                 members = [m for m, _ in pairs]
                 source = words(members)
@@ -302,6 +309,9 @@ for feature, count_register, rva in [(8, "r13", 0x43bab9), (9, "rax", 0x43c6cd)]
                 if filtered:
                     check(all(peek(ai, 0x10, 4) == kind and peek(ai, 0x14, 1) == 1 for _, ai in pairs),
                           label + " asks with the target kind and enabled ammunition only")
+                    check(all(peek(ai, 0x15, 1) == (0 if c is True else 1)
+                              for (_, ai), c in zip(pairs, capable)),
+                          label + " asks about any kind only when the target's kind fails")
 # Building-panel exit and both facing paths use occupants without selection.
 for rva, dest in [(0x107906, "rdi"), (0x107e30, "rbx"),
                   (0x10f806, "rbx"), (0x319cd4, "rbx")]:

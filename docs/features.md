@@ -7,12 +7,12 @@ names each plugin's state and why it is inactive. Features that build on
 another (for example movement on selection) switch off with it.
 
 To switch features without restarting, set `live_toggle = true` under
-`[loader]` in `core.ini` and restart once. From then on, saving a changed
+`[loader]` in `settings.ini` and restart once. From then on, saving a changed
 `enabled`, or any other setting of a feature, takes effect at the main menu,
 or as the next mission starts or save loads: the feature is switched, or
 loaded again with its new values. Core, the performance tuning, the expanded
-ammo menu, squad scrolling, experience levels, unit inspection, vehicle arrival braking, primary weapon drops, moving grenades
-and the movement animation overlay still need a restart. A feature built into
+ammo menu, squad scrolling, experience levels, unit inspection, vehicle arrival braking, primary weapon drops, moving grenades,
+the table merge and the movement animation overlay still need a restart. A feature built into
 Core that was off at startup comes on only after a restart; a separate plugin
 DLL can be switched on.
 
@@ -39,7 +39,7 @@ Plugins: `defiance.selection`, `defiance.movement`, `defiance.posture`,
 | Ctrl-drag a box | Select only the soldiers inside it |
 | Double-click | Select every soldier of the same squad type on screen |
 
-Set `marquee = soldiers` under `[defiance.selection]` in `infantry.ini` to make
+Set `marquee = soldiers` under `[defiance.selection]` in `settings.ini` to make
 a plain drag select the soldiers inside, as Ctrl-drag does.
 
 With part of a squad selected, move, posture (stand, crouch, prone), attack,
@@ -52,7 +52,7 @@ Building-panel and vehicle unload orders use only the occupants or passengers;
 their squadmates outside stay put. The first TAB
 from a building selects all its occupants; further presses cycle squad focus
 and then return to building control. Hold Ctrl with TAB (`squad_tab_modifier`
-in `infantry.ini`: `ctrl`, `shift` or `off`) to select one squad's occupants at
+in `settings.ini`: `ctrl`, `shift` or `off`) to select one squad's occupants at
 a time instead. Clicking a squad icon on the building panel selects only that
 squad's soldiers inside. With part of a squad selected, the unit panel's 3D
 squad preview shows the unselected soldiers darker; this uses darker copies of
@@ -68,7 +68,7 @@ them. After the order, each arrow marks that soldier's destination and clears
 when the soldier arrives or settles in cover. Vehicles keep the game's arrows.
 Cover selection can move a soldier away from their formation point, so an
 arrow may not match the final cover position exactly. To turn it off, set
-`enabled = false` in `[defiance.cover-markers]` in `infantry.ini` and restart
+`enabled = false` in `[defiance.cover-markers]` in `settings.ini` and restart
 the game. On other builds it logs a warning and stays inactive. Details:
 [plugins/cover-markers](../plugins/cover-markers/README.md).
 
@@ -90,7 +90,7 @@ or soldier with every usable weapon disabled takes no part in an attack order,
 so it does not fire the round already chambered. Hold Ctrl and turn the mouse
 wheel over a card to enable one more soldier (wheel up) or disable one (wheel
 down), in roster order, among the soldiers the card counts; the camera does not
-zoom while you do. `step_modifier` in `weapons.ini` picks `ctrl`, `shift`,
+zoom while you do. `step_modifier` in `settings.ini` picks `ctrl`, `shift`,
 `alt` or `none`. With `step_click = true`, Ctrl+left-click on a card enables
 one and Ctrl+right-click disables one; with `none`, a right-click alone
 disables one and a left-click keeps its usual toggle. With expanded-ammo-menu's
@@ -103,7 +103,7 @@ for single-player.
 ## Special weapons from passenger vehicles
 
 Plugin: `defiance.vehicle-special-fire` (off by default; set `enabled = true`
-in `[defiance.vehicle-special-fire]` in `weapons.ini`). Let a passenger's automatic fire use
+in `[defiance.vehicle-special-fire]` in `settings.ini`). Let a passenger's automatic fire use
 special weapons, including sniper rifles, heavy guns, RPGs, and ATGMs, in
 vehicles with passenger firing mounts. Passengers carrying special weapons
 get mount priority. Mounted guns acquire targets independently, and specials
@@ -130,7 +130,7 @@ row with a scrollbar so extra cards cannot cover its training buttons. The upgra
 (`upgrade_slots`, default 20): scroll one into view and drop an upgrade on it to
 install more than five; by default the column stops at the most upgrades the
 unit's type can hold at once (`fit_upgrades`). Starting an upgrade drag scrolls to the card it will
-land on. It needs the separate `defiance-squad-scroll-ui` download, enabled in
+land on. It needs the separate `defiance-companion-data` download, enabled in
 the game's mod menu. Details:
 [plugins/squad-management-scroll](../plugins/squad-management-scroll/README.md).
 
@@ -143,7 +143,7 @@ bonuses. Requires loader 0.10.0 and Core 0.8.0 or later; the current plugin
 supports the verified 2026 GOG and Steam builds. Unsupported builds log a
 warning and skip the feature.
 
-Enable it in `DefianceLoader/config/gameplay.ini` and restart the game:
+Enable it in `DefianceLoader/config/settings.ini` and restart the game:
 
 ```ini
 [defiance.experience-levels]
@@ -203,7 +203,7 @@ preferred, and repeated pickups rotate between the eligible soldiers.
 Plugins: `defiance.moving-actions`, `defiance.moving-actions-animation`,
 `defiance.moving-actions-sync`, `defiance.moving-actions-render-sync`, and
 `defiance.moving-grenades` (experimental, off by default; each is enabled in
-its own section of `infantry.ini`; supported on GOG 2026-09-14,
+its own section of `settings.ini`; supported on GOG 2026-09-14,
 2026-09-25 and 2026-10-07, and Steam 2026-09-22, 2026-09-25 and 2026-10-07). The movement plugin preserves
 movement speed through grenade throws and weapon changes. Companion plugins
 repair missed weapon handoffs and model/attachment mismatches; the animation
@@ -215,7 +215,7 @@ still show transition or gait-cadence artifacts.
 
 The animation plugin uses generated data under
 `mods/defiance_moving_actions/assets`. Install the companion data with the
-companion UI download and restart the game after changes. See
+`defiance-companion-data` download and restart the game after changes. See
 [building from source](building.md) for the PAK-derived asset workflow.
 
 ## Primary weapon drops
@@ -223,7 +223,7 @@ companion UI download and restart the game after changes. See
 Plugin: `defiance.weapon-drops` (experimental, off by default; GOG and
 Steam 2026-09 and 2026-10-07 builds only). A wiped infantry squad drops its primary
 weapons, and collecting a primary re-equips the whole squad with it. To try
-it, set `enabled = true` in `[defiance.weapon-drops]` in `infantry.ini` and
+it, set `enabled = true` in `[defiance.weapon-drops]` in `settings.ini` and
 restart the game; on other game builds it stays inactive. The `ammo_policy` and
 `death_ammo` settings choose what happens to ammunition. Keep copies of your
 saves: with `ammo_policy = retain`, a save needs the plugin to load correctly.
@@ -243,7 +243,7 @@ and ammunition in the ammo menu; for vehicles and platforms, their weapons and
 ammunition. Separate settings for allied, neutral and enemy units; `ally_weapon_toggles` lets the ammo menu's toggles direct an
 ally's weapons. The ammo cards' reload bars show the squad's relation by
 colour (yours teal, allied yellow, neutral grey-blue, enemy red; each
-configurable), with its companion mod, in the `defiance-squad-scroll-ui`
+configurable), with its companion mod, in the `defiance-companion-data`
 download, enabled in MODS. On the 2026 game updates. Details:
 [plugins/unit-inspection](../plugins/unit-inspection/README.md).
 
@@ -258,7 +258,7 @@ mouse. Details: [plugins/ability-groups](../plugins/ability-groups/README.md).
 ## Legion vehicle hacking
 
 Plugin: `defiance.legion-vehicle-hacking` (off by default; set
-`enabled = true` in `[defiance.legion-vehicle-hacking]` in `vehicles.ini`).
+`enabled = true` in `[defiance.legion-vehicle-hacking]` in `settings.ini`).
 Allows hacking Legion vehicles while
 they are repairing themselves. Other hacking target checks remain in place.
 Details: [plugins/legion-vehicle-hacking](../plugins/legion-vehicle-hacking/README.md).
@@ -268,7 +268,7 @@ Details: [plugins/legion-vehicle-hacking](../plugins/legion-vehicle-hacking/READ
 Plugin: `defiance.vehicle-arrival` (experimental, off by default). It shortens
 the braking window for wheeled and tracked cars and tanks as they approach a
 destination. To try it, set `enabled = true` in
-`[defiance.vehicle-arrival]` in `vehicles.ini` and restart the game. The
+`[defiance.vehicle-arrival]` in `settings.ini` and restart the game. The
 `braking_window_percent` setting defaults to `50`; values from `50` through
 `100` are supported, and `100` leaves the game's normal braking behavior.
 In-game stopping accuracy still needs testing. Details:
@@ -279,8 +279,32 @@ In-game stopping accuracy still needs testing. Details:
 Plugin: `defiance.deployed-repair` (off by default). Allows crews to repair
 vehicles, turrets and platforms while they remain deployed. Native crew, damage
 and repair-resource requirements still apply. To enable it, set
-`enabled = true` in `[defiance.deployed-repair]` in `vehicles.ini` and restart
+`enabled = true` in `[defiance.deployed-repair]` in `settings.ini` and restart
 the game. Details: [plugins/deployed-repair](../plugins/deployed-repair/README.md).
+
+## Supply radius
+
+Plugin: `defiance.supply-radius` (experimental, off by default). Gives each
+supply vehicle its own ammo, fuel and spare parts radius. A mod adds
+`supply_radius_ammo`, `supply_radius_fuel` or `supply_radius_spares` columns
+to rows of `scripts/species/cars.xml`, `tanks.xml` or `helicopters.xml`; a
+vehicle without a value uses `default_ammo`, `default_fuel` or
+`default_spares` from `[defiance.supply-radius]` in `settings.ini`, and
+without that the stock radius (0 means unset). To try it, set
+`enabled = true` there and restart the game. Details:
+[plugins/supply-radius](../plugins/supply-radius/README.md).
+
+## Mod table merge
+
+Plugin: `defiance.table-merge` (experimental, off by default). Lets several
+mods change the same game data table: each mod ships a patch with only the
+rows and columns it changes, and the patches are merged into the stock table
+row by row, matched on `sysname`, as the game loads it. Where two mods set the
+same cell, the first mod listed in `mods.json` wins and the log names the cell.
+With `full_file_diff = true`, a mod's full copy of a table merges too, as its
+differences from stock. Single-player only. To enable it, set `enabled = true` in
+`[defiance.table-merge]` in `settings.ini` and restart the game. Details:
+[plugins/table-merge](../plugins/table-merge/README.md).
 
 ## Regroup
 
@@ -292,7 +316,7 @@ Single-player only, outside buildings and vehicles. Details and limits:
 ## Performance
 
 Plugin: `defiance.performance`, under `[defiance.performance]` in
-`DefianceLoader/config/core.ini`; `enabled = false` there leaves every one of
+`DefianceLoader/config/settings.ini`; `enabled = false` there leaves every one of
 these to the game, and changes here take effect after a restart. Settings
 written under `[loader]` by an earlier version still apply until the loader
 moves them, and the log says so.

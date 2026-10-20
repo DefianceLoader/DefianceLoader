@@ -121,7 +121,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
 pub extern "C" fn defiance_plugin() -> *const Plugin {
     defiance_api::leak(Plugin {
         abi_version: ABI_VERSION,
-        name: b"defiance.selection\0".as_ptr().cast(),
+        name: c"defiance.selection".as_ptr(),
         version: concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast(),
         init,
         stop: None,

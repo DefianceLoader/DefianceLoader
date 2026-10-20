@@ -5,7 +5,8 @@ use defiance_api::{
     AmmoStepV1, Api, PatchContractV1, Plugin, ABI_VERSION, LOG_ERROR, LOG_INFO, LOG_WARN,
     PATCH_KIND_ENTRY, SYMBOL_USE_CALL, SYMBOL_USE_ENTRY_HOOK,
 };
-use defiance_core::sites::{code_ranges, Image};
+use defiance_sites::{code_ranges, Image};
+mod bars;
 mod combined;
 mod sites;
 mod tooltip;
@@ -52,13 +53,21 @@ unsafe fn compact(menu: usize, count: usize, translate: Pair) {
 }
 unsafe extern "C" fn redraw(menu: usize, entity: usize) {
     std::mem::transmute::<usize, Pair>(REDRAW.load(Ordering::Relaxed))(menu, entity);
-    if ALL_SELECTED.load(Ordering::Relaxed) {
-        combined::render(menu, COUNT.load(Ordering::Relaxed));
-    }
+    let reloads = if ALL_SELECTED.load(Ordering::Relaxed) {
+        combined::render(menu, COUNT.load(Ordering::Relaxed))
+    } else {
+        None
+    };
     compact(
         menu,
         COUNT.load(Ordering::Relaxed),
         std::mem::transmute::<usize, Pair>(LAYOUT.load(Ordering::Relaxed)),
+    );
+    bars::draw(
+        menu,
+        COUNT.load(Ordering::Relaxed),
+        entity,
+        reloads.as_deref(),
     );
     tooltip::place(
         menu,
@@ -88,6 +97,14 @@ fn slots(columns: i64) -> Result<usize, &'static str> {
     }
     Ok(columns as usize * 3)
 }
+
+/// The `max_soldier_bars` setting as a band count.
+fn max_bands(value: i64) -> Result<usize, &'static str> {
+    if !(1..=64).contains(&value) {
+        return Err("max_soldier_bars must be between 1 and 64");
+    }
+    Ok(value as usize)
+}
 fn replacement(site: &sites::Site, count: usize) -> Vec<u8> {
     let old = site.before[site.field..site.field + site.width]
         .iter()
@@ -109,15 +126,24 @@ unsafe fn log(api: &Api, level: u32, text: &str) {
         (api.log)(level, text.as_ptr());
     }
 }
-/// game.dll's base, its size and its resolved sites. The redraw and the
-/// widget move come from Core's game-symbol catalog; the rest are found in
+/// The resolved game.dll: its base, its size, its sites and the reload bar
+/// overlays' fill builder, which only those overlays need.
+type Resolved = (
+    *mut u8,
+    usize,
+    sites::Sites,
+    Result<sites::Overlays, String>,
+);
+/// game.dll's base, its size and its resolved sites. The redraw, the widget
+/// move and the progress bar clip come from Core's game-symbol catalog; the rest are found in
 /// game.dll as it was before any plugin hooked it, since another plugin may
 /// hook a function the combined view only calls (unit inspection hooks
 /// `fillSlot`). The bytes this plugin writes are checked live before writing.
-unsafe fn resolve(api: &Api) -> Result<(*mut u8, usize, sites::Sites), String> {
-    use defiance_feature_sdk::services::game_symbol;
+unsafe fn resolve(api: &Api) -> Result<Resolved, String> {
+    use defiance_plugin::services::game_symbol;
     let redraw = game_symbol(sites::REDRAW, 1, SYMBOL_USE_ENTRY_HOOK)?;
     let layout = game_symbol(sites::LAYOUT, 1, SYMBOL_USE_CALL)?;
+    let clip = game_symbol(sites::CLIP, 1, SYMBOL_USE_CALL)?;
     if redraw.span != sites::REDRAW_SPAN {
         return Err(format!(
             "Core's ammo menu redraw span is {}, not {}",
@@ -129,7 +155,10 @@ unsafe fn resolve(api: &Api) -> Result<(*mut u8, usize, sites::Sites), String> {
     if base.is_null() {
         return Err("game.dll is not loaded".into());
     }
-    if redraw.module != c"game.dll" || layout.module != c"game.dll" {
+    if [&redraw, &layout, &clip]
+        .iter()
+        .any(|symbol| symbol.module != c"game.dll")
+    {
         return Err("Core placed the menu symbols outside game.dll".into());
     }
     let size = (api.module_size)(base.cast());
@@ -139,7 +168,7 @@ unsafe fn resolve(api: &Api) -> Result<(*mut u8, usize, sites::Sites), String> {
     }
     let logic = Image::loaded(logic as *const u8, (api.module_size)(logic));
     let mut image = core::slice::from_raw_parts(base, size).to_vec();
-    if let Some(original) = defiance_feature_sdk::services::original() {
+    if let Some(original) = defiance_plugin::services::original() {
         for (start, end) in code_ranges(&image) {
             let end = end.min(size);
             if start < end {
@@ -160,7 +189,8 @@ unsafe fn resolve(api: &Api) -> Result<(*mut u8, usize, sites::Sites), String> {
     Ok((
         base,
         size,
-        sites::sites(&game, &logic, redraw.rva, layout.rva)?,
+        sites::sites(&game, &logic, redraw.rva, layout.rva, clip.rva)?,
+        sites::overlays(&game),
     ))
 }
 
@@ -170,28 +200,33 @@ unsafe fn live(base: *mut u8, size: usize, rva: usize, before: &[u8]) -> bool {
         && core::slice::from_raw_parts(base.add(rva), before.len()) == before
 }
 
-unsafe fn install(
-    api: &Api,
-    (base, size, sites): (*mut u8, usize, sites::Sites),
-) -> Result<(), String> {
-    let columns = defiance_feature_sdk::integer(api, "defiance.expanded-ammo-menu", "columns")
+unsafe fn install(api: &Api, (base, size, sites, overlays): Resolved) -> Result<(), String> {
+    let columns = defiance_plugin::integer(api, "defiance.expanded-ammo-menu", "columns")
         .map_err(|e| e.to_string())?;
     let count = slots(columns)?;
-    let all_selected = match defiance_feature_sdk::boolean(
-        api,
-        "defiance.expanded-ammo-menu",
-        "all_selected_squads",
-    ) {
-        Ok(value) => value,
-        Err(defiance_feature_sdk::ConfigError::Unavailable) => false,
-        Err(error) => return Err(error.to_string()),
+    let all_selected =
+        match defiance_plugin::boolean(api, "defiance.expanded-ammo-menu", "all_selected_squads") {
+            Ok(value) => value,
+            Err(defiance_plugin::ConfigError::Unavailable) => false,
+            Err(error) => return Err(error.to_string()),
+        };
+    let soldier_bars =
+        match defiance_plugin::boolean(api, "defiance.expanded-ammo-menu", "soldier_reload_bars") {
+            Ok(value) => value,
+            Err(defiance_plugin::ConfigError::Unavailable) => false,
+            Err(error) => return Err(error.to_string()),
+        };
+    let max_bands = if soldier_bars {
+        match defiance_plugin::integer(api, "defiance.expanded-ammo-menu", "max_soldier_bars") {
+            Ok(value) => max_bands(value)?,
+            Err(defiance_plugin::ConfigError::Unavailable) => 16,
+            Err(error) => return Err(error.to_string()),
+        }
+    } else {
+        0
     };
     let step_service = if all_selected {
-        defiance_feature_sdk::services::query::<AmmoStepV1>(
-            c"defiance.ammunition",
-            c"combined-step",
-            1,
-        )
+        defiance_plugin::services::query::<AmmoStepV1>(c"defiance.ammunition", c"combined-step", 1)
     } else {
         None
     };
@@ -202,7 +237,7 @@ unsafe fn install(
             "ammunition combined-step service v1 unavailable; combined slot steps stay disabled until the ammunition plugin is updated",
         );
     }
-    let menu = defiance_feature_sdk::services::ammo_menu()
+    let menu = defiance_plugin::services::ammo_menu()
         .ok_or("Core ammo-menu service v1 unavailable; update Core with this plugin")?;
     combined::set_offsets(sites.offsets);
     // In particular do not edit the nine-slot loop before storage, destruction,
@@ -228,6 +263,27 @@ unsafe fn install(
         }
         combined::configure(base as usize, &sites.combined, &sites.hover)?;
     }
+    // The overlays only call functions; a missing builder leaves the bars
+    // native.
+    let overlays = match &overlays {
+        Ok(functions) => {
+            combined::set_functions(base as usize, &sites.combined);
+            bars::configure(base as usize, functions, max_bands, api.log);
+            if soldier_bars {
+                "soldier reload bars v3"
+            } else {
+                "disabled reload share v3"
+            }
+        }
+        Err(error) => {
+            log(
+                api,
+                LOG_WARN,
+                &format!("reload bar overlays unavailable ({error}); bars stay native"),
+            );
+            "reload bar overlays off"
+        }
+    };
     let mut applied = Vec::new();
     for (site, &rva) in sites::SITES.iter().zip(&sites.patches) {
         let after = replacement(site, count);
@@ -299,7 +355,7 @@ unsafe fn install(
         applied.push(address);
     }
     ALL_SELECTED.store(all_selected, Ordering::Relaxed);
-    log(api,LOG_INFO,&format!("expanded ammo menu: 3 rows x {columns} columns ({count} slots); compact visible slots v2 (relative root movement); tooltip beside visible grid v1; all_selected_squads={all_selected}; menu context fix v3; combined counts/reload share v2, vehicles, hover range v1; startup-only, no hot unload"));
+    log(api,LOG_INFO,&format!("expanded ammo menu: 3 rows x {columns} columns ({count} slots); compact visible slots v2 (relative root movement); tooltip beside visible grid v1; all_selected_squads={all_selected}; menu context fix v3; combined counts/reload share v2, vehicles, hover range v1; {overlays}; startup-only, no hot unload"));
     // Nothing fallible may follow successful publication. On refusal the host
     // rolls back this plugin's owned patches; capacity remains unchanged.
     if (menu.publish)(count as u32) != 0 {
@@ -320,7 +376,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
         return core::ptr::null();
     };
     let columns = match unsafe {
-        defiance_feature_sdk::integer(api_ref, "defiance.expanded-ammo-menu", "columns")
+        defiance_plugin::integer(api_ref, "defiance.expanded-ammo-menu", "columns")
     } {
         Ok(columns) => columns,
         Err(_) => return core::ptr::null(),
@@ -330,17 +386,17 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
         Err(_) => return core::ptr::null(),
     };
     let all_selected = match unsafe {
-        defiance_feature_sdk::boolean(
+        defiance_plugin::boolean(
             api_ref,
             "defiance.expanded-ammo-menu",
             "all_selected_squads",
         )
     } {
         Ok(value) => value,
-        Err(defiance_feature_sdk::ConfigError::Unavailable) => false,
+        Err(defiance_plugin::ConfigError::Unavailable) => false,
         Err(_) => return core::ptr::null(),
     };
-    let (_, _, sites) = match unsafe { resolve(api_ref) } {
+    let (_, _, sites, _) = match unsafe { resolve(api_ref) } {
         Ok(selected) => selected,
         Err(_) => return core::ptr::null(),
     };
@@ -349,7 +405,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
         .zip(sites.patches)
         .filter_map(|(site, rva)| {
             let after = replacement(site, count);
-            (after != site.before).then(|| defiance_feature_sdk::contract::Patch {
+            (after != site.before).then(|| defiance_plugin::contract::Patch {
                 module: c"game.dll",
                 rva,
                 kind: defiance_api::PATCH_KIND_BYTES,
@@ -358,7 +414,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
             })
         })
         .collect::<Vec<_>>();
-    patches.push(defiance_feature_sdk::contract::Patch {
+    patches.push(defiance_plugin::contract::Patch {
         module: c"game.dll",
         rva: sites.redraw,
         kind: PATCH_KIND_ENTRY,
@@ -366,14 +422,14 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
         after: None,
     });
     if all_selected {
-        patches.push(defiance_feature_sdk::contract::Patch {
+        patches.push(defiance_plugin::contract::Patch {
             module: c"game.dll",
             rva: sites.combined[0],
             kind: PATCH_KIND_ENTRY,
             before: sites::COMBINED[0].1.to_vec(),
             after: None,
         });
-        patches.push(defiance_feature_sdk::contract::Patch {
+        patches.push(defiance_plugin::contract::Patch {
             module: c"game.dll",
             rva: sites.hover[0],
             kind: PATCH_KIND_ENTRY,
@@ -381,7 +437,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
             after: None,
         });
     }
-    unsafe { defiance_feature_sdk::contract::build(api, patches) }
+    unsafe { defiance_plugin::contract::build(api, patches) }
 }
 unsafe extern "C" fn stop() {
     let service = STEP_SERVICE.swap(0, Ordering::AcqRel);
@@ -432,20 +488,22 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     unsafe { patch_contract(api) }
 }
-defiance_feature_sdk::crash_handshake!();
-defiance_feature_sdk::service_handshake!();
+defiance_plugin::crash_handshake!();
+defiance_plugin::service_handshake!();
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
     fn hook_spans_are_copyable() {
-        defiance_core::decode::validate_copy(&sites::COMBINED[0].1[..sites::CLICK_SPAN]).unwrap();
-        defiance_core::decode::validate_copy(&sites::REDRAW_BEFORE[..sites::REDRAW_SPAN]).unwrap();
-        defiance_core::decode::validate_copy(&sites::HOVER_BEFORE[..sites::HOVER_SPAN]).unwrap();
+        defiance_sites::decode::validate_copy(&sites::COMBINED[0].1[..sites::CLICK_SPAN]).unwrap();
+        defiance_sites::decode::validate_copy(&sites::REDRAW_BEFORE[..sites::REDRAW_SPAN]).unwrap();
+        defiance_sites::decode::validate_copy(&sites::HOVER_BEFORE[..sites::HOVER_SPAN]).unwrap();
     }
     #[test]
     fn bounds_preserve_signed_byte_loop_operands() {

@@ -22,3 +22,14 @@ overflow. The new controls still need in-game smoke testing after installation.
 Build an assembly control fallback with `--no-default-features` for this crate.
 The normal package contains Rust controls. Core and firing must be upgraded
 together. All configuration/backend changes require a game restart.
+
+## Patched places
+
+Every place this plugin writes in game code, so a player or another author can find overlaps between plugins; [docs/hooked-sites.md](../../docs/hooked-sites.md) lists every plugin's places together. RVAs are image-relative on GOG 2026-10-07; the plugin finds each place at startup on every build it supports. A *function entry* means the plugin owns the function's entry, so another plugin hooking the same function chains through it; a *call site* means it owns one call instruction, not the callee; a *byte patch* rewrites instructions in place; a *vtable slot* replaces one method pointer.
+
+| Module | Place | Kind | RVA (GOG 2026-10-07) |
+| --- | --- | --- | --- |
+| logic.dll | `HumanAiFacet::vfunc_115` | byte patch at entry, byte patch | 0x2bd660, 0x2bd71c |
+| logic.dll | human_gunner_entry_passes_grenade_throw_gate | byte patch | 0x2da0cb |
+| logic.dll | `SquadAiFacet::vfunc_115` | function entry | 0x44da60 |
+| logic.dll | `SquadAiFacet::vfunc_116` | function entry | 0x44da70 |

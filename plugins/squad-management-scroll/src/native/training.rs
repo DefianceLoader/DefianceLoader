@@ -34,7 +34,7 @@ unsafe fn setup(window: usize) -> Option<Choice> {
     let slider = child(root, b"df_trainings").filter(|&w| is_slider(e, w))?;
     let items = cards(window)?;
     let card = *items.first()?;
-    if card == 0 || items.iter().any(|&w| w == 0) {
+    if card == 0 || items.contains(&0) {
         return None;
     }
     let rect = |widget: usize| {

@@ -39,10 +39,7 @@ fn sites(image: &Image) -> Result<Sites, String> {
         .image
         .get(infantry..infantry + INFANTRY_PREFIXES[0].len())
         .ok_or("squad refresh prologue runs past game.dll")?;
-    if !INFANTRY_PREFIXES
-        .iter()
-        .any(|prefix| *prefix == infantry_prefix)
-    {
+    if !INFANTRY_PREFIXES.contains(&infantry_prefix) {
         return Err("squad refresh prologue is unsupported".into());
     }
     Ok(Sites { infantry })

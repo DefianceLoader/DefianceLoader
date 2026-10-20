@@ -1,0 +1,21 @@
+[package]
+name = "defiance-plugin"
+# The plugin SDK's version: always defiance-api's (`mise run bump <level> sdk`
+# moves both).
+version = "0.2.0"
+license = "MIT OR Apache-2.0"
+edition = "2021"
+description = "Rust helpers for DefianceLoader plugins: typed config, patch contracts, crash reporting, vtable slot redirects and typed service lookups over defiance-api, plus defiance-sites"
+repository = "https://github.com/DefianceLoader/DefianceLoader"
+documentation = "https://docs.rs/defiance-plugin"
+readme = "README.md"
+keywords = ["defiance", "modding", "plugin", "ffi"]
+categories = ["game-development", "api-bindings"]
+include = ["src/**/*.rs", "Cargo.toml", "README.md"]
+
+[lib]
+crate-type = ["lib"]
+
+[dependencies]
+defiance-api = { path = "../api", version = "0.2.0" }
+defiance-sites = { path = "../sites", version = "0.1.0" }

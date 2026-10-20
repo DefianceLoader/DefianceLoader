@@ -32,6 +32,9 @@ pub struct Entry {
 pub struct Issue {
     pub line: usize,
     pub message: String,
+    /// Section whose contents this issue may invalidate. `None` means the
+    /// parser cannot safely associate the malformed line with a section.
+    pub section: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -94,6 +97,7 @@ pub fn parse(text: &str) -> Document {
                         document.issues.push(Issue {
                             line,
                             message: "empty section name".into(),
+                            section: None,
                         });
                     }
                     section = name;
@@ -105,13 +109,20 @@ pub fn parse(text: &str) -> Document {
                         document.issues.push(Issue {
                             line,
                             message: format!("unexpected text after section header: `{trailing}`"),
+                            section: Some(section.clone()),
                         });
                     }
                 }
-                None => document.issues.push(Issue {
-                    line,
-                    message: "section header has no closing `]`".into(),
-                }),
+                None => {
+                    // Do not let subsequent keys inherit the preceding valid
+                    // section after a broken header.
+                    section.clear();
+                    document.issues.push(Issue {
+                        line,
+                        message: "section header has no closing `]`".into(),
+                        section: None,
+                    });
+                }
             }
             continue;
         }
@@ -119,6 +130,7 @@ pub fn parse(text: &str) -> Document {
             document.issues.push(Issue {
                 line,
                 message: "line is not `key = value`".into(),
+                section: (!section.is_empty()).then(|| section.clone()),
             });
             continue;
         };
@@ -127,6 +139,7 @@ pub fn parse(text: &str) -> Document {
             document.issues.push(Issue {
                 line,
                 message: "setting has an empty key".into(),
+                section: (!section.is_empty()).then(|| section.clone()),
             });
             continue;
         }
@@ -138,7 +151,11 @@ pub fn parse(text: &str) -> Document {
                 line,
                 quoted,
             }),
-            Err(message) => document.issues.push(Issue { line, message }),
+            Err(message) => document.issues.push(Issue {
+                line,
+                message,
+                section: (!section.is_empty()).then(|| section.clone()),
+            }),
         }
     }
     document

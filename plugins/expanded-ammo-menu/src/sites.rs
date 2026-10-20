@@ -11,10 +11,7 @@
 //! displaces, so a build where any of it moved or changed shape resolves to an
 //! error and the plugin writes nothing.
 use crate::Offsets;
-use defiance_core::{
-    decode,
-    sites::{sig, Image, Signature},
-};
+use defiance_sites::{decode, sig, Image, Signature};
 
 /// How a patched field's new value follows from the slot count.
 #[derive(Clone, Copy, Debug)]
@@ -727,12 +724,19 @@ pub const SITES: [Site; PATCH_COUNT] = [
 pub const REDRAW: &std::ffi::CStr = c"ammo menu redraw";
 /// Core's name for the widget move the compacted grid calls.
 pub const LAYOUT: &std::ffi::CStr = c"widget move";
+/// Core's name for the progress bar clip the combined view calls last
+/// (`Sites::combined[7]`).
+pub const CLIP: &std::ffi::CStr = c"progress bar clip";
+/// The clip's prologue, checked at the rva Core resolved for [`CLIP`].
+pub const CLIP_BEFORE: &[u8] = &[
+    0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x55, 0x57, 0x41, 0x56, 0x48, 0x8d,
+];
 /// The redraw's prologue, which the body offsets [`sites`] reads assume.
 pub const REDRAW_BEFORE: &[u8] = &[
     0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4c, 0x24, 0x08, 0x57, 0x41, 0x54, 0x48, 0x81, 0xec,
     0xe8, 0x00, 0x00, 0x00,
 ];
-pub const COMBINED: [(Signature, &[u8]); 8] = [
+pub const COMBINED: [(Signature, &[u8]); 7] = [
     (sig("combined function 0", &[("48895c241048896c2418488974242057415641574883ec40488bf9", 0x0)]), &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20]),
     (sig("combined function 1", &[("48895c241048897424185557415441564157488dac2460ffffff", 0x0)]), &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x55, 0x57, 0x41, 0x54, 0x41, 0x56]),
     (sig("combined function 2", &[("48895c24084889742410574883ec204869f2b80000004803f1", 0x0)]), &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x20]),
@@ -740,7 +744,6 @@ pub const COMBINED: [(Signature, &[u8]); 8] = [
     (sig("combined function 4", &[("48895c241048896c2418488974242057415641574883ec40488bf133c9384e58", 0x0)]), &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x6c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20]),
     (sig("combined function 5", &[("48895c2410488974241848897c2420554154415541564157488bec4883ec604c8be9", 0x0)]), &[0x48, 0x89, 0x5c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x48, 0x89, 0x7c, 0x24, 0x20]),
     (sig("combined function 6", &[("48895c240848896c24104889742418574883ec2048837a1810", 0x0)]), &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x6c, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57]),
-    (sig("combined function 7", &[("48895c2418488974242055574156488d6c24b94881ec90000000488bf9", 0x0)]), &[0x48, 0x89, 0x5c, 0x24, 0x18, 0x48, 0x89, 0x74, 0x24, 0x20, 0x55, 0x57, 0x41, 0x56, 0x48, 0x8d]),
 ];
 
 /// The card hover: the whole body up to the carrier vector's free, with the
@@ -761,9 +764,16 @@ const SQUAD_AI_CLASS: &str = ".?AVSquadAiFacet@Leonardo@@";
 const ROSTER_GETTER: &[u8] = b"\x48\x8b\x81\xc8\x01\x00\x00\x48\x85\xc0\x74";
 const ROSTER_GETTER_TAIL: &[u8] = b"\x48\x8b\x40\x10";
 
-/// The resolved sites, or why this build is not supported. `redraw` and
-/// `layout` are the rvas Core resolved for [`REDRAW`] and [`LAYOUT`].
-pub fn sites(game: &Image, logic: &Image, redraw: usize, layout: usize) -> Result<Sites, String> {
+/// The resolved sites, or why this build is not supported. `redraw`,
+/// `layout` and `clip` are the rvas Core resolved for [`REDRAW`], [`LAYOUT`]
+/// and [`CLIP`].
+pub fn sites(
+    game: &Image,
+    logic: &Image,
+    redraw: usize,
+    layout: usize,
+    clip: usize,
+) -> Result<Sites, String> {
     let mut patches = [0; PATCH_COUNT];
     for (rva, site) in patches.iter_mut().zip(&SITES) {
         *rva = game.find(&site.signature)?;
@@ -776,6 +786,8 @@ pub fn sites(game: &Image, logic: &Image, redraw: usize, layout: usize) -> Resul
         *rva = game.find(signature)?;
         game.expect(signature.name, *rva, before)?;
     }
+    game.expect("progress bar clip", clip, CLIP_BEFORE)?;
+    combined[7] = clip;
     entry(game, COMBINED[0].0.name, combined[0], CLICK_SPAN)?;
     let hover_entry = game.find(&HOVER)?;
     game.expect(HOVER.name, hover_entry, HOVER_BEFORE)?;
@@ -816,6 +828,71 @@ pub fn sites(game: &Image, logic: &Image, redraw: usize, layout: usize) -> Resul
         combined,
         hover,
         offsets,
+    })
+}
+
+/// The progress bar's fill builder, `void(bar, const std::string* texture)`:
+/// it attaches a new image child to the bar, sized to the bar's region, and
+/// stores it as the bar's fill. The per-soldier bars build their overlays
+/// with it.
+const IMAGE_CHILD: Signature = sig(
+    "progress bar fill builder",
+    &[("48895c240855565741544155415641574883ec404c8bea4c8bf9", 0x0)],
+);
+const IMAGE_CHILD_BEFORE: &[u8] = &[
+    0x48, 0x89, 0x5c, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
+];
+
+/// The widget view builder, `void(widget)`: when the renderer exists it gives
+/// the widget and its subtree their views (widget `+0xa8`), which draw them.
+/// A widget built after its menu's views were made has none until this runs.
+const CREATE_VIEWS: Signature = sig(
+    "widget view builder",
+    &[(
+        "40574883ec2048833d????????00488bf97459488b41484c8b4140488bd048895c2430492bd033db4883fa087231",
+        0x0,
+    )],
+);
+const CREATE_VIEWS_BEFORE: &[u8] = &[0x40, 0x57, 0x48, 0x83, 0xec, 0x20, 0x48, 0x83, 0x3d];
+/// The pass the game runs after [`CREATE_VIEWS`], `void(widget)`: widget
+/// vt+0x80 over the subtree, children first.
+const UPDATE_VIEWS: Signature = sig(
+    "widget view update",
+    &[(
+        "48895c2408574883ec20488b414833db4c8b4140488bd0492bd0488bf94883fa08722f492bc048c1f803483bc3\
+         763a498b0cd8e8????????488b474848ffc34c8b4740488bc8492bc848c1f903483bd975d1488b07488bcf\
+         488b5c24304883c4205f48ffa080000000",
+        0x0,
+    )],
+);
+const UPDATE_VIEWS_BEFORE: &[u8] = &[0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83, 0xec, 0x20];
+
+/// The functions the reload bar overlays call, as rvas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Overlays {
+    pub image_child: usize,
+    pub create_views: usize,
+    pub update_views: usize,
+}
+
+/// The overlays' functions, or why this build lacks one. Only the per-soldier
+/// bars and the disabled share need them, so they resolve apart from
+/// [`sites`] and a refusal leaves the rest of the plugin installed.
+pub fn overlays(game: &Image) -> Result<Overlays, String> {
+    let mut rvas = [0; 3];
+    for (rva, (site, before)) in rvas.iter_mut().zip([
+        (&IMAGE_CHILD, IMAGE_CHILD_BEFORE),
+        (&CREATE_VIEWS, CREATE_VIEWS_BEFORE),
+        (&UPDATE_VIEWS, UPDATE_VIEWS_BEFORE),
+    ]) {
+        *rva = game.find(site)?;
+        game.expect(site.name, *rva, before)?;
+    }
+    let [image_child, create_views, update_views] = rvas;
+    Ok(Overlays {
+        image_child,
+        create_views,
+        update_views,
     })
 }
 
@@ -1117,8 +1194,32 @@ mod tests {
                 &Image::mapped(&logic),
                 expected.redraw,
                 expected.layout,
+                expected.combined[7],
             )
             .unwrap_or_else(|e| panic!("{build}: {e}"));
+            assert_eq!(resolved, expected, "{build}");
+        }
+    }
+
+    #[test]
+    fn every_build_has_the_overlay_functions() {
+        const IMAGE_CHILD: [usize; 8] = [
+            0x2c3510, 0x2c88a0, 0x2c5590, 0x2ca950, 0x2c5590, 0x2ca950, 0x2d3fa0, 0x2d9330,
+        ];
+        const CREATE_VIEWS: [usize; 8] = [
+            0x2ad9e0, 0x2b2d70, 0x2afa60, 0x2b4e20, 0x2afa60, 0x2b4e20, 0x2be470, 0x2c3800,
+        ];
+        for (i, build) in BUILDS.into_iter().enumerate() {
+            let Some(game) = reference(build, "game.dll") else {
+                continue;
+            };
+            let resolved =
+                overlays(&Image::mapped(&game)).unwrap_or_else(|e| panic!("{build}: {e}"));
+            let expected = Overlays {
+                image_child: IMAGE_CHILD[i],
+                create_views: CREATE_VIEWS[i],
+                update_views: CREATE_VIEWS[i] + 0x80,
+            };
             assert_eq!(resolved, expected, "{build}");
         }
     }
@@ -1133,11 +1234,12 @@ mod tests {
         };
         let image = Image::mapped(&game);
         let logic = Image::mapped(&logic);
-        let (redraw, layout) = (TABLE[0].1.redraw, TABLE[0].1.layout);
-        let resolved = sites(&image, &logic, redraw, layout).unwrap();
+        let (redraw, layout, clip) = (TABLE[0].1.redraw, TABLE[0].1.layout, TABLE[0].1.combined[7]);
+        let resolved = sites(&image, &logic, redraw, layout, clip).unwrap();
         for rva in [
             resolved.redraw,
             resolved.combined[0],
+            resolved.combined[7],
             resolved.hover[0],
             resolved.patches[0],
         ] {
@@ -1147,7 +1249,10 @@ mod tests {
                 image: &changed,
                 base: image.base,
             };
-            assert!(sites(&changed, &logic, redraw, layout).is_err(), "{rva:#x}");
+            assert!(
+                sites(&changed, &logic, redraw, layout, clip).is_err(),
+                "{rva:#x}"
+            );
         }
     }
 }

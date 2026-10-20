@@ -37,6 +37,16 @@ pub const SERVICES_ENTRY: &[u8] = b"defiance_plugin_services\0";
 /// `init`, before its managed requests are planned or published.
 pub const PATCH_CONTRACT_ENTRY: &[u8] = b"defiance_patch_contract_v1\0";
 
+/// Optional crash-report export: `extern "C" fn(CrashReportFnV1)`. The loader
+/// calls it once after loading the DLL, before the services handshake and
+/// `init`, and only while crash capture is active.
+pub const CRASH_ENTRY: &[u8] = b"defiance_plugin_crash_v1\0";
+
+/// The loader's crash-report callback, valid for the process lifetime: it
+/// writes `message` (UTF-8, at most 4096 bytes read) to the crash report and
+/// captures a dump of the calling thread, then returns.
+pub type CrashReportFnV1 = unsafe extern "C" fn(message: *const u8, length: usize);
+
 /// Patch request kinds used by [`PatchContractEntryV1`].
 pub const PATCH_KIND_ENTRY: u32 = 1;
 pub const PATCH_KIND_BYTES: u32 = 2;
@@ -106,7 +116,7 @@ pub struct NearMemoryV1 {
 /// `defiance.loader` / `trace`, service version 1. Diagnostic call-stack
 /// tracing with a hardware breakpoint: each hit at the address is logged to the
 /// loader log with its registers and stack, and execution resumes unchanged.
-/// Four sites at most, shared with `[trace] sites` in `core.ini`. Both calls may
+/// Four sites at most, shared with `[trace] sites` in `settings.ini`. Both calls may
 /// be made from any thread once the table is resolved. Leave it out of
 /// shipping builds; it is for finding callers while developing.
 #[repr(C)]
@@ -379,6 +389,44 @@ pub struct OriginalV1 {
     pub read: unsafe extern "C" fn(address: usize, out: *mut u8, length: usize) -> i32,
 }
 
+/// One loader-owned write, as [`PatchOwnersV1::owner_of`] reports it.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PatchOwnerV1 {
+    /// the first byte the write covers
+    pub start: usize,
+    /// the bytes it covers
+    pub length: usize,
+    /// [`PATCH_KIND_ENTRY`], [`PATCH_KIND_BYTES`] or [`PATCH_KIND_CALL`]
+    pub kind: u32,
+    /// 1 when the write is live; 0 while it is staged in the startup plan
+    pub published: u32,
+    /// the owner's full name in bytes, without the terminating zero, even when
+    /// the caller's buffer holds less
+    pub name_len: usize,
+}
+
+/// `defiance.loader` / `patch-owners`, service version 1. Which plugin owns
+/// the hooks and byte patches over a range, so a plugin can fall back to a
+/// call-site hook before asking for a contested entry, or name the owner after
+/// a refusal. Callable from any thread.
+#[repr(C)]
+pub struct PatchOwnersV1 {
+    /// Find the first loader-owned write overlapping `[address, address +
+    /// length)`, live writes before staged ones. Fills `out`, and copies the
+    /// owner's name into `name` truncated to `name_capacity - 1` bytes and
+    /// zero-terminated (`name` may be null when `name_capacity` is 0). Returns
+    /// 0 when found; 1 when nothing overlaps; 2 for zero length, null `out`,
+    /// or null `name` with a nonzero capacity.
+    pub owner_of: unsafe extern "C" fn(
+        address: usize,
+        length: usize,
+        out: *mut PatchOwnerV1,
+        name: *mut c_char,
+        name_capacity: usize,
+    ) -> i32,
+}
+
 /// `defiance.selection` / `selection`, service version 1. Read-only, game-thread
 /// only. A non-null argument must be a live selectable facet of this game build.
 /// Null returns zero; pointers are never retained. No Rust-owned values cross ABI.
@@ -503,6 +551,18 @@ pub struct FacetsV1 {
     pub squad_ai: unsafe extern "C" fn(entity: *mut c_void) -> *mut c_void,
 }
 
+/// `defiance.core` / `facets`, version 2: `FacetsV1`, and the human AI facet.
+/// The same contract: read-only, game thread only, null or live entities.
+#[repr(C)]
+pub struct FacetsV2 {
+    /// `FacetsV1::squad_ai`.
+    pub squad_ai: unsafe extern "C" fn(entity: *mut c_void) -> *mut c_void,
+    /// The entity's `HumanAiFacet` (a soldier's), as logic.dll's own accessor
+    /// answers it: the AI facet when its type is `HumanAiFacet` or derives
+    /// from it, else null.
+    pub human_ai: unsafe extern "C" fn(entity: *mut c_void) -> *mut c_void,
+}
+
 /// `defiance.core` / `selection-snapshot`, version 1. Read-only, game thread
 /// only. `player` must be null or the live player context the game's own
 /// selection gatherer takes (its team getter at vtable +0x40). Each copy
@@ -591,6 +651,369 @@ pub struct GameSymbolsV1 {
     ) -> u32,
 }
 
+/// One signature for a site: hex bytes with `??` wildcards (spaces ignored),
+/// and how far into a match the site lies.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct SiteAlternativeV1 {
+    pub pattern: *const c_char,
+    pub offset: usize,
+}
+
+/// Core service "sites", version 1 (`include/defiance_sites.h`): signature and
+/// RTTI resolution in a loaded module's stock code, for plugins that do not
+/// link `defiance-sites`. Thread-safe. `module` names a loaded module such as
+/// `c"game.dll"`; every position in and out is an rva. Each function returns a
+/// `SYMBOL_*` status and fills its outputs only on `SYMBOL_OK`:
+/// `SYMBOL_UNKNOWN_NAME` when the module is not loaded, `SYMBOL_UNAVAILABLE`
+/// when nothing matches, `SYMBOL_AMBIGUOUS` when several places do, and
+/// `SYMBOL_INVALID` for a null pointer, unparsable signature or position
+/// outside the module.
+#[repr(C)]
+pub struct SitesV1 {
+    /// The one place `alternatives` find together, and the index of the
+    /// first alternative that finds it (`out_index` may be null).
+    pub find: unsafe extern "C" fn(
+        module: *const c_char,
+        alternatives: *const SiteAlternativeV1,
+        count: usize,
+        out_rva: *mut usize,
+        out_index: *mut usize,
+    ) -> u32,
+    /// The target of the direct call (`e8 rel32`) at `rva`.
+    pub call_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// The target of the call or jmp (`e8`/`e9 rel32`) at `rva`.
+    pub branch_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// What a RIP-relative operand points at: `field` is the rva of its
+    /// displacement, `next` the rva of the next instruction.
+    pub rip_target: unsafe extern "C" fn(
+        module: *const c_char,
+        field: usize,
+        next: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// `SYMBOL_OK` when the code at `rva` starts with `bytes[..len]`,
+    /// `SYMBOL_UNAVAILABLE` when it differs.
+    pub expect: unsafe extern "C" fn(
+        module: *const c_char,
+        rva: usize,
+        bytes: *const u8,
+        len: usize,
+    ) -> u32,
+    /// The primary vtable of exactly `class` (mangled, `.?AVWidget@@`): the
+    /// rva of its first method pointer and the method count (`out_count` may
+    /// be null).
+    pub primary_vtable: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        out_rva: *mut usize,
+        out_count: *mut usize,
+    ) -> u32,
+    /// The method rva in `slot` of `class`'s primary vtable.
+    pub vtable_method: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        slot: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// Copies `len` stock bytes at `rva` into `out`.
+    pub read:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out: *mut u8, len: usize) -> u32,
+}
+
+/// Core service "sites", version 2 (`include/defiance_sites.h`): every
+/// [`SitesV1`] function, in the same order with the same meaning, then
+/// function and call lookups. The statuses are [`SitesV1`]'s. A range is
+/// `begin..end` in rvas; `0..0` means every executable section of the module.
+#[repr(C)]
+pub struct SitesV2 {
+    /// As [`SitesV1::find`].
+    pub find: unsafe extern "C" fn(
+        module: *const c_char,
+        alternatives: *const SiteAlternativeV1,
+        count: usize,
+        out_rva: *mut usize,
+        out_index: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::call_target`].
+    pub call_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// As [`SitesV1::branch_target`].
+    pub branch_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// As [`SitesV1::rip_target`].
+    pub rip_target: unsafe extern "C" fn(
+        module: *const c_char,
+        field: usize,
+        next: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::expect`].
+    pub expect: unsafe extern "C" fn(
+        module: *const c_char,
+        rva: usize,
+        bytes: *const u8,
+        len: usize,
+    ) -> u32,
+    /// As [`SitesV1::primary_vtable`].
+    pub primary_vtable: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        out_rva: *mut usize,
+        out_count: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::vtable_method`].
+    pub vtable_method: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        slot: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::read`].
+    pub read:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out: *mut u8, len: usize) -> u32,
+    /// The function around `rva`, from the module's unwind table: the covering
+    /// entry's `begin..end`, and the function's `entry`, which follows chained
+    /// entries (a split-off cold part) to the part whose prologue runs first.
+    /// `out_entry` may be null. `SYMBOL_UNAVAILABLE` when no entry covers
+    /// `rva` (a leaf function, or not code).
+    pub function_of: unsafe extern "C" fn(
+        module: *const c_char,
+        rva: usize,
+        out_begin: *mut usize,
+        out_end: *mut usize,
+        out_entry: *mut usize,
+    ) -> u32,
+    /// Every direct call (`e8 rel32`) to `target` that starts in `begin..end`,
+    /// ascending. Writes the first `capacity` call rvas to `out_rvas` (null
+    /// when `capacity` is 0) and the true count to `out_count`, which may
+    /// exceed `capacity`: call again with a larger buffer. `SYMBOL_OK` with a
+    /// count of 0 when there are none. A byte scan, not a disassembly: check a
+    /// hit before writing there.
+    pub calls: unsafe extern "C" fn(
+        module: *const c_char,
+        target: usize,
+        begin: usize,
+        end: usize,
+        out_rvas: *mut usize,
+        capacity: usize,
+        out_count: *mut usize,
+    ) -> u32,
+    /// The first direct call starting in `begin..end` whose target's code
+    /// starts with `pattern` (hex with `??` wildcards): the call's rva and its
+    /// target's. `SYMBOL_UNAVAILABLE` when none does.
+    pub first_call: unsafe extern "C" fn(
+        module: *const c_char,
+        begin: usize,
+        end: usize,
+        pattern: *const c_char,
+        out_call: *mut usize,
+        out_target: *mut usize,
+    ) -> u32,
+}
+
+/// Core service "sites", version 3 (`include/defiance_sites.h`): every
+/// [`SitesV2`] function, in the same order with the same meaning, then export
+/// lookup. The statuses are [`SitesV1`]'s.
+#[repr(C)]
+pub struct SitesV3 {
+    /// As [`SitesV1::find`].
+    pub find: unsafe extern "C" fn(
+        module: *const c_char,
+        alternatives: *const SiteAlternativeV1,
+        count: usize,
+        out_rva: *mut usize,
+        out_index: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::call_target`].
+    pub call_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// As [`SitesV1::branch_target`].
+    pub branch_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// As [`SitesV1::rip_target`].
+    pub rip_target: unsafe extern "C" fn(
+        module: *const c_char,
+        field: usize,
+        next: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::expect`].
+    pub expect: unsafe extern "C" fn(
+        module: *const c_char,
+        rva: usize,
+        bytes: *const u8,
+        len: usize,
+    ) -> u32,
+    /// As [`SitesV1::primary_vtable`].
+    pub primary_vtable: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        out_rva: *mut usize,
+        out_count: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::vtable_method`].
+    pub vtable_method: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        slot: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// As [`SitesV1::read`].
+    pub read:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out: *mut u8, len: usize) -> u32,
+    /// As [`SitesV2::function_of`].
+    pub function_of: unsafe extern "C" fn(
+        module: *const c_char,
+        rva: usize,
+        out_begin: *mut usize,
+        out_end: *mut usize,
+        out_entry: *mut usize,
+    ) -> u32,
+    /// As [`SitesV2::calls`].
+    pub calls: unsafe extern "C" fn(
+        module: *const c_char,
+        target: usize,
+        begin: usize,
+        end: usize,
+        out_rvas: *mut usize,
+        capacity: usize,
+        out_count: *mut usize,
+    ) -> u32,
+    /// As [`SitesV2::first_call`].
+    pub first_call: unsafe extern "C" fn(
+        module: *const c_char,
+        begin: usize,
+        end: usize,
+        pattern: *const c_char,
+        out_call: *mut usize,
+        out_target: *mut usize,
+    ) -> u32,
+    /// The rva `name` is exported as, from the module's export table: the
+    /// exact name, decorated for a C++ symbol (`??0Class@@QEAA@XZ`). An export
+    /// survives any build that keeps it, so it needs no signature.
+    /// `SYMBOL_UNAVAILABLE` when the module does not export `name` or forwards
+    /// it to another module.
+    pub find_export: unsafe extern "C" fn(
+        module: *const c_char,
+        name: *const c_char,
+        out_rva: *mut usize,
+    ) -> u32,
+}
+
+/// Core service "sites", version 4 (`include/defiance_sites.h`): every
+/// [`SitesV3`] function, in the same order with the same meaning, then type
+/// checks on live objects through MSVC RTTI. The statuses are [`SitesV1`]'s.
+#[repr(C)]
+pub struct SitesV4 {
+    /// As [`SitesV3::find`].
+    pub find: unsafe extern "C" fn(
+        module: *const c_char,
+        alternatives: *const SiteAlternativeV1,
+        count: usize,
+        out_rva: *mut usize,
+        out_index: *mut usize,
+    ) -> u32,
+    /// As [`SitesV3::call_target`].
+    pub call_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// As [`SitesV3::branch_target`].
+    pub branch_target:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out_rva: *mut usize) -> u32,
+    /// As [`SitesV3::rip_target`].
+    pub rip_target: unsafe extern "C" fn(
+        module: *const c_char,
+        field: usize,
+        next: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// As [`SitesV3::expect`].
+    pub expect: unsafe extern "C" fn(
+        module: *const c_char,
+        rva: usize,
+        bytes: *const u8,
+        len: usize,
+    ) -> u32,
+    /// As [`SitesV3::primary_vtable`].
+    pub primary_vtable: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        out_rva: *mut usize,
+        out_count: *mut usize,
+    ) -> u32,
+    /// As [`SitesV3::vtable_method`].
+    pub vtable_method: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        slot: usize,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// As [`SitesV3::read`].
+    pub read:
+        unsafe extern "C" fn(module: *const c_char, rva: usize, out: *mut u8, len: usize) -> u32,
+    /// As [`SitesV3::function_of`].
+    pub function_of: unsafe extern "C" fn(
+        module: *const c_char,
+        rva: usize,
+        out_begin: *mut usize,
+        out_end: *mut usize,
+        out_entry: *mut usize,
+    ) -> u32,
+    /// As [`SitesV3::calls`].
+    pub calls: unsafe extern "C" fn(
+        module: *const c_char,
+        target: usize,
+        begin: usize,
+        end: usize,
+        out_rvas: *mut usize,
+        capacity: usize,
+        out_count: *mut usize,
+    ) -> u32,
+    /// As [`SitesV3::first_call`].
+    pub first_call: unsafe extern "C" fn(
+        module: *const c_char,
+        begin: usize,
+        end: usize,
+        pattern: *const c_char,
+        out_call: *mut usize,
+        out_target: *mut usize,
+    ) -> u32,
+    /// As [`SitesV3::find_export`].
+    pub find_export: unsafe extern "C" fn(
+        module: *const c_char,
+        name: *const c_char,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// The rva of the type descriptor of exactly `class` (mangled,
+    /// `.?AVWidget@@`) in the module: the `type_info` the module's RTTI
+    /// names the class by. `SYMBOL_UNAVAILABLE` when the module holds none,
+    /// `SYMBOL_AMBIGUOUS` when it holds more than one.
+    pub type_descriptor: unsafe extern "C" fn(
+        module: *const c_char,
+        class: *const c_char,
+        out_rva: *mut usize,
+    ) -> u32,
+    /// The address of the `class` subobject (mangled, `.?AVWidget@@`) of the
+    /// live object at `object`, found as `dynamic_cast` finds it: through
+    /// the RTTI the object's vtable points at, to its complete object and
+    /// that class's base list, following virtual bases. Classes compare by
+    /// mangled name, so the object's module need not be named. Every read is
+    /// checked first, so a dangling or non-polymorphic pointer returns a
+    /// status instead of faulting. Positions here are addresses, not rvas.
+    ///
+    /// `SYMBOL_UNAVAILABLE` when the object is not a `class`, or has no
+    /// readable RTTI; `SYMBOL_AMBIGUOUS` when `class` is more than one of its
+    /// bases; `SYMBOL_INVALID` for a null argument. It skips
+    /// `dynamic_cast`'s access check: a private base still matches.
+    pub cast: unsafe extern "C" fn(
+        object: *const c_void,
+        class: *const c_char,
+        out_object: *mut *mut c_void,
+    ) -> u32,
+}
+
 /// A function a patch unit names in its `natives`, replaced outright by
 /// `detour` instead of the unit's own jmp: the rest of the unit still installs.
 #[repr(C)]
@@ -653,7 +1076,24 @@ pub struct BuildV1 {
     /// The build whose units apply: `reference` (the build they are written
     /// for, or one Core finds them in by signature) or a layout variant's
     /// name (`tools/variants/<name>`). NUL-terminated, process lifetime.
+    /// Null when no build's units apply (an unknown build no supported
+    /// build matches); `PatchV1::prepare` then refuses every unit.
     pub name: unsafe extern "C" fn() -> *const c_char,
+}
+
+/// `defiance.core` / `build`, version 2: `BuildV1`, and the build whose units
+/// apply to each plugin. They differ only for a pair `allow_unknown_build`
+/// let through, where a plugin whose sites moved from those of `name`'s build
+/// takes another build's units that are the same code.
+#[repr(C)]
+pub struct BuildV2 {
+    /// `BuildV1::name`.
+    pub name: unsafe extern "C" fn() -> *const c_char,
+    /// The build whose units apply to the plugin owning the unit named
+    /// `unit` (NUL-terminated, e.g. `selection-logic`): `name` unless that
+    /// plugin's sites call for another build. NUL-terminated, process
+    /// lifetime; null exactly when `name` is.
+    pub unit_build: unsafe extern "C" fn(unit: *const c_char) -> *const c_char,
 }
 
 pub const LOG_INFO: u32 = 0;
@@ -857,6 +1297,30 @@ pub fn leak(plugin: Plugin) -> *const Plugin {
     Box::into_raw(Box::new(plugin)) as *const Plugin
 }
 
+/// Core service "ammo-menu", version 1. Process-lifetime, thread-safe callbacks.
+/// capacity returns installed UI slots (stock: 9), not a configuration request.
+/// publish is reserved for the menu layout provider during startup. Call only
+/// after all patches succeed, as the last fallible operation in init; after a
+/// successful publication init MUST succeed. No hot reload/unload is supported.
+/// Returns 0 once, 1 for invalid capacity, 2 if already published.
+#[repr(C)]
+pub struct AmmoMenuV1 {
+    pub capacity: unsafe extern "C" fn() -> u32,
+    pub publish: unsafe extern "C" fn(u32) -> i32,
+}
+
+/// A handler for stepping a displayed ammunition card across selected squads.
+/// Return nonzero when the card is handled, including a step with no eligible
+/// user; the ammunition input hook then consumes the step.
+pub type AmmoStepHandlerV1 = unsafe extern "C" fn(*mut c_void, *mut c_void, i32) -> i32;
+
+/// Optional combined-menu step callback registered by a consumer plugin.
+/// Consumers clear their handler before unloading its code.
+#[repr(C)]
+pub struct AmmoStepV1 {
+    pub set_handler: unsafe extern "C" fn(Option<AmmoStepHandlerV1>),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -893,11 +1357,56 @@ mod tests {
         assert_eq!(size_of::<GameAccessV1>(), 7 * size_of::<*const c_void>());
         assert_eq!(size_of::<RelationV1>(), 2 * size_of::<*const c_void>());
         assert_eq!(size_of::<FacetsV1>(), size_of::<*const c_void>());
+        assert_eq!(size_of::<FacetsV2>(), 2 * size_of::<*const c_void>());
         assert_eq!(
             size_of::<SelectionSnapshotV1>(),
             2 * size_of::<*const c_void>()
         );
         assert_eq!(size_of::<GameSymbolsV1>(), size_of::<*const c_void>());
+        assert_eq!(size_of::<SitesV1>(), 8 * size_of::<*const c_void>());
+        assert_eq!(
+            core::mem::offset_of!(SitesV1, read),
+            7 * size_of::<*const c_void>()
+        );
+        assert_eq!(size_of::<SitesV2>(), 11 * size_of::<*const c_void>());
+        assert_eq!(
+            core::mem::offset_of!(SitesV2, read),
+            core::mem::offset_of!(SitesV1, read)
+        );
+        assert_eq!(
+            core::mem::offset_of!(SitesV2, function_of),
+            8 * size_of::<*const c_void>()
+        );
+        assert_eq!(
+            core::mem::offset_of!(SitesV2, first_call),
+            10 * size_of::<*const c_void>()
+        );
+        assert_eq!(size_of::<SitesV3>(), 12 * size_of::<*const c_void>());
+        assert_eq!(
+            core::mem::offset_of!(SitesV3, first_call),
+            core::mem::offset_of!(SitesV2, first_call)
+        );
+        assert_eq!(
+            core::mem::offset_of!(SitesV3, find_export),
+            11 * size_of::<*const c_void>()
+        );
+        assert_eq!(size_of::<SitesV4>(), 14 * size_of::<*const c_void>());
+        assert_eq!(
+            core::mem::offset_of!(SitesV4, find_export),
+            core::mem::offset_of!(SitesV3, find_export)
+        );
+        assert_eq!(
+            core::mem::offset_of!(SitesV4, type_descriptor),
+            12 * size_of::<*const c_void>()
+        );
+        assert_eq!(
+            core::mem::offset_of!(SitesV4, cast),
+            13 * size_of::<*const c_void>()
+        );
+        assert_eq!(
+            size_of::<SiteAlternativeV1>(),
+            2 * size_of::<*const c_void>()
+        );
         assert_eq!(
             size_of::<SquadPanelRefreshV1>(),
             2 * size_of::<*const c_void>()
@@ -918,6 +1427,7 @@ mod tests {
         assert_eq!(size_of::<PatchUnitV1>(), 4 * size_of::<*const c_void>());
         assert_eq!(size_of::<PatchV1>(), 4 * size_of::<*const c_void>());
         assert_eq!(size_of::<BuildV1>(), size_of::<*const c_void>());
+        assert_eq!(size_of::<BuildV2>(), 2 * size_of::<*const c_void>());
         assert_eq!(
             size_of::<NativeReplacementV1>(),
             2 * size_of::<*const c_void>()
@@ -932,28 +1442,4 @@ mod tests {
         assert_eq!(size_of::<TraceStatsV1>(), 32);
         assert_eq!(size_of::<TraceCaptureV1>(), 5 * size_of::<*const c_void>());
     }
-}
-
-/// Core service "ammo-menu", version 1. Process-lifetime, thread-safe callbacks.
-/// capacity returns installed UI slots (stock: 9), not a configuration request.
-/// publish is reserved for the menu layout provider during startup. Call only
-/// after all patches succeed, as the last fallible operation in init; after a
-/// successful publication init MUST succeed. No hot reload/unload is supported.
-/// Returns 0 once, 1 for invalid capacity, 2 if already published.
-#[repr(C)]
-pub struct AmmoMenuV1 {
-    pub capacity: unsafe extern "C" fn() -> u32,
-    pub publish: unsafe extern "C" fn(u32) -> i32,
-}
-
-/// A handler for stepping a displayed ammunition card across selected squads.
-/// Return nonzero when the card is handled, including a step with no eligible
-/// user; the ammunition input hook then consumes the step.
-pub type AmmoStepHandlerV1 = unsafe extern "C" fn(*mut c_void, *mut c_void, i32) -> i32;
-
-/// Optional combined-menu step callback registered by a consumer plugin.
-/// Consumers clear their handler before unloading its code.
-#[repr(C)]
-pub struct AmmoStepV1 {
-    pub set_handler: unsafe extern "C" fn(Option<AmmoStepHandlerV1>),
 }

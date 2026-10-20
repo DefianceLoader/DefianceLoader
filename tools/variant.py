@@ -34,7 +34,7 @@ refuses, so a build it cannot resolve is never shipped, if:
 - a branch that reached one function now reaches two, or a pose return point's
   stock function was not resolved.
 """
-import collections, hashlib, json, pathlib, struct, sys
+import collections, functools, hashlib, json, pathlib, struct, sys
 import builds
 sys.path.insert(0, "tools")
 from pe import Image
@@ -54,6 +54,12 @@ def operand_agnostic(img, start, end):
             m[ins.disp_offset:ins.disp_offset + ins.disp_size] = b"\x00" * ins.disp_size
         mask += m
     return bytes(pat), bytes(mask)
+
+
+@functools.cache
+def reference_module(path):
+    """The reference DLL as a searchable `sigs.Module`, loaded once."""
+    return sigs.Module(str(path))
 
 
 def unhex(text):
@@ -220,7 +226,14 @@ class Sites:
         if len(found) > 1:
             raise SystemExit(f"{entry['site_name']}: its signature matches {len(found)} places")
         # A field inside the window moved: retry with the fields wildcarded.
-        found = target.matches(*operand_agnostic(ref, start, start + len(mask)))
+        agnostic = operand_agnostic(ref, start, start + len(mask))
+        found = target.matches(*agnostic)
+        if len(found) > 1:
+            # Twins (one body, other operands): the k-th of n in the reference
+            # is the k-th of n in the target.
+            twins = reference_module(ref.path).matches(*agnostic)
+            if len(twins) == len(found) and start in twins:
+                found = [found[twins.index(start)]]
         if len(found) != 1:
             raise SystemExit(f"{entry['site_name']}: {len(found)} operand-agnostic matches")
         new_start = found[0]

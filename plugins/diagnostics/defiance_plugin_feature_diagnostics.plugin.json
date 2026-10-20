@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.diagnostics",
   "dll": "defiance_plugin_feature_diagnostics.dll",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "abi": 5,
   "patch_contract": true,
   "group": "diagnostics",

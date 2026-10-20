@@ -81,7 +81,7 @@ impl Gate {
         if delta > 0 {
             let _ = self
                 .building
-                .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                     Some((n - 1).max(0))
                 });
         }

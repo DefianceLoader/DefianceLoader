@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 static SLOTS: AtomicU32 = AtomicU32::new(0);
 fn publish_into(state: &AtomicU32, slots: u32) -> i32 {
-    if !(9..=126).contains(&slots) || slots % 3 != 0 {
+    if !(9..=126).contains(&slots) || !slots.is_multiple_of(3) {
         return 1;
     }
     match state.compare_exchange(0, slots, Ordering::AcqRel, Ordering::Acquire) {

@@ -11,7 +11,7 @@ import pathlib
 import struct
 import subprocess
 import sys
-from moving_test_memory import K, KEEP, alloc, p64, i32, f32, check
+from moving_test_memory import K, KEEP, alloc, p64, i32, f32, check, serve_game_symbols
 from test_moving_actions_sync import actor
 from moving_actions_render_sync_bindings import profiles
 
@@ -131,6 +131,10 @@ def main(profile):
     lib=C.CDLL(str(DLL)); lib.defiance_plugin.restype=C.c_void_p
     plugin=C.cast(lib.defiance_plugin(),C.POINTER(Plugin)).contents
     init=C.CFUNCTYPE(C.c_int,C.POINTER(Api))(plugin.init)
+    # Core resolves the hooked entries for entry hooks (use 2) and the called functions for calls (use 1).
+    b=profile.bindings
+    serve_game_symbols(lib,logic,{(b'gun shot',2):b['shot'],(b'gunner update',2):b['gunner_tick'],
+                                  (b'model record rebind',1):b['rebind'],(b'weapon change step',1):b['handoff']})
     check(init(None)!=0,'null API')
     bad=Api.from_buffer_copy(api); bad.abi=4
     check(init(C.byref(bad))!=0,'wrong ABI')

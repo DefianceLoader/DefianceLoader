@@ -250,7 +250,7 @@ fn prepare_inspection_module(base: *mut u8) {
     }
 }
 
-fn unit_inspection_partial_install_test(plugins: &PathBuf) {
+fn unit_inspection_partial_install_test(plugins: &std::path::Path) {
     let path = plugins.join("defiance_plugin_unit_inspection.dll");
     let wide: Vec<u16> = path
         .to_string_lossy()
@@ -259,7 +259,7 @@ fn unit_inspection_partial_install_test(plugins: &PathBuf) {
         .collect();
     let library = unsafe { LoadLibraryW(wide.as_ptr()) };
     assert!(!library.is_null(), "load unit-inspection");
-    let symbol = unsafe { GetProcAddress(library, b"defiance_plugin\0".as_ptr()) };
+    let symbol = unsafe { GetProcAddress(library, c"defiance_plugin".as_ptr().cast()) };
     assert!(!symbol.is_null(), "unit-inspection has a plugin entry");
     let entry: Entry = unsafe { core::mem::transmute(symbol) };
     let plugin = unsafe { &*entry() };
@@ -387,7 +387,7 @@ fn unit_inspection_partial_install_test(plugins: &PathBuf) {
     defiance_loader::test_host::end_plugin();
     assert_eq!(status, 0, "an unsupported build remains an optional no-op");
     let contract_symbol =
-        unsafe { GetProcAddress(library, b"defiance_patch_contract_v1\0".as_ptr()) };
+        unsafe { GetProcAddress(library, c"defiance_patch_contract_v1".as_ptr().cast()) };
     assert!(
         !contract_symbol.is_null(),
         "unit-inspection exports its contract"
@@ -755,7 +755,7 @@ fn main() {
             .collect();
         let library = unsafe { LoadLibraryW(wide.as_ptr()) };
         assert!(!library.is_null(), "load {name}");
-        let address = unsafe { GetProcAddress(library, b"defiance_plugin\0".as_ptr()) };
+        let address = unsafe { GetProcAddress(library, c"defiance_plugin".as_ptr().cast()) };
         assert!(!address.is_null());
         let entry: Entry = unsafe { core::mem::transmute(address) };
         let plugin = unsafe { &*entry() };
@@ -858,7 +858,7 @@ fn main() {
     // Core's game-symbol catalog, asked after every feature has patched: it
     // must still answer from the original image, and refuse what a name does
     // not publish.
-    let redraw = compare.then(|| {
+    let catalog = compare.then(|| {
         use defiance_api::*;
         defiance_loader::test_host::begin_services(
             101,
@@ -890,6 +890,7 @@ fn main() {
         assert_eq!(redraw.span, 20);
         let widget = resolve(c"widget move", 1, SYMBOL_USE_CALL).expect("widget move");
         assert_eq!(widget.span, 0);
+        let release = resolve(c"strong reference release", 1, SYMBOL_USE_CALL).expect("release");
         let refusals = [
             (
                 c"no such symbol",
@@ -906,7 +907,7 @@ fn main() {
             assert_eq!(resolve(name, abi, use_).err(), Some(status), "{name:?}");
         }
         defiance_loader::test_host::finish_services(101, false);
-        redraw.rva
+        (redraw.rva, release.rva)
     });
     if compare {
         let actual: Vec<_> = targets
@@ -919,7 +920,8 @@ fn main() {
                 image: &originals[i],
                 base: targets[i].base as usize,
             };
-            let build = passenger::sites(&image(0), &image(1), redraw.expect("Core runs"))
+            let (redraw, release) = catalog.expect("Core runs");
+            let build = passenger::sites(&image(0), &image(1), redraw, release)
                 .expect("passenger sites resolve on the stock build");
             let tick = unsafe { vtable_slot(c".?AVGunner@Leonardo@@".as_ptr(), 5) } as usize;
             assert_eq!(targets[0].base as usize + build.tick.rva, tick);
@@ -1180,7 +1182,8 @@ fn main() {
             image: &originals[1],
             base: targets[1].base as usize,
         };
-        for class in [".?AVUnitManagerSquadInfo@Leonardo@@"] {
+        {
+            let class = ".?AVUnitManagerSquadInfo@Leonardo@@";
             let wrapper = image.primary_vtable(class).unwrap().methods[7];
             let at = image.branch_target(wrapper + 9).unwrap();
             assert!(

@@ -43,6 +43,7 @@ use crate::plan::{self, Kind, Plan, Write};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The margin added on each side, as a fraction of the fitted width.
@@ -324,13 +325,13 @@ pub fn plan(api: &Api, setting: &str) -> Result<Plan, String> {
     })
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     if setting == "engine" {
-        return;
+        return Feature::Off;
     }
     let result = plan(api, setting)
         .and_then(|plan| plan::apply(api, &plan).map_err(|_| "it could not be hooked".to_string()));
-    match result {
+    match &result {
         Ok(()) => super::say(
             api,
             LOG_INFO,
@@ -342,6 +343,7 @@ pub fn install(api: &Api, setting: &str) {
             &format!("shadow map: {e}; the cascades follow the camera as the game fits them"),
         ),
     }
+    result.into()
 }
 
 #[cfg(test)]
@@ -596,10 +598,10 @@ mod tests {
     fn world2() -> Option<Fit> {
         let dir = std::env::var_os("DEFIANCE_GAME_DIR")?;
         let path = std::path::Path::new(&dir).join("bin").join("world2.dll");
-        let image = defiance_core::pe::map_file(&path).ok()?;
+        let image = defiance_sites::pe::map_file(&path).ok()?;
         let find = |text: &str| -> Option<usize> {
-            let pattern = defiance_core::pattern::parse(text).ok()?;
-            let hits = defiance_core::scan::scan(&image, &pattern);
+            let pattern = defiance_sites::pattern::parse(text).ok()?;
+            let hits = defiance_sites::scan::scan(&image, &pattern);
             (hits.len() == 1).then(|| hits[0])
         };
         let (fit, boxed) = (find(FIT_PATTERN)?, find(BOX_PATTERN)?);
@@ -648,7 +650,7 @@ mod tests {
         for round in 0..500 {
             // A rotation about z and a translation: an affine light view.
             let (angle, t) = (
-                rng.unit() * 3.14,
+                rng.unit() * core::f64::consts::PI,
                 [rng.unit() * 900.0, rng.unit() * 900.0, rng.unit() * 900.0],
             );
             let (c, s) = (angle.cos() as f32, angle.sin() as f32);
@@ -670,6 +672,8 @@ mod tests {
                     max: [250.0, 320.0, 400.0],
                 },
             });
+            // Fixture pointers are handed to native code and must remain stable.
+            #[allow(clippy::vec_box)]
             let casters: Vec<Box<Object>> = (0..(round % 5))
                 .map(|_| {
                     let c: [f32; 3] = core::array::from_fn(|_| (rng.unit() * 300.0) as f32);

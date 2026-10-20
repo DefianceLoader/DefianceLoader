@@ -98,6 +98,7 @@ FIXUPS = [
     (0xaaaaaaaaaaaaaaa1, 0x1f437a, "resume fn_1f4370 + 0xa", 2),
     (0xaaaaaaaaaaaaaaa2, 0x1f42d0, "fn_1f42d0, the row resolver", 2),
     (0xaaaaaaaaaaaaaaa3, 0x1f4215, "resume fn_1f4200 + 0x15", 2),
+    (0xaaaaaaaaaaaaaac7, 0x1f425f, "resume fn_1f4200 + 0x5f, the camera", 2),
     (0xaaaaaaaaaaaaaaa4, 0x3325e4, "resume SmartCursorCmdSelect select + 8", 2),
     (0xaaaaaaaaaaaaaaa5, 0x3325b0, "resume SmartCursorCmdSelect toggle + 0xb", 2),
     (0xaaaaaaaaaaaaaaa9, 0x348fb8, "resume world same-type selection", 2),

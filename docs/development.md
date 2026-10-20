@@ -7,7 +7,8 @@ loader. To build a release package only, see [building](building.md).
 
 ```text
 crates/api            the plugin ABI (the contract between loader and plugins)
-crates/feature-sdk    helpers for plugins: typed settings, native installs
+crates/plugin         the Rust SDK for plugins: typed settings, contracts, services
+crates/feature-sdk    re-exports crates/plugin and adds native installs (units)
 crates/build-support  Windows version resources for shipped binaries
 crates/core           patching machinery shared by the loader and the injector
 crates/loader         the proxy DLL that hosts plugins inside the game
@@ -43,9 +44,19 @@ mise run setup       # Python packages into .venv (tools/requirements.txt)
 Local settings go in the untracked `mise.local.toml`, for example
 `DEFIANCE_GAME_DIR` (the game's `bin` folder, for staging),
 `DEFIANCE_EXTRA_GAME_DIRS` (more installs, separated by `;`, that
-`mise run loader-stage` and `plugins-stage` also stage into) and
+`mise run loader-stage`, `plugins-stage` and `plugin-stage` also stage into) and
 `DEFIANCE_PAK_PASSWORD` (to derive companion UI and animation assets from the
 game's archives).
+
+## Validation
+
+Run `mise run fmt-check` for formatting, `mise run clippy` for Clippy across
+every Rust workspace, target and feature with warnings denied, and
+`mise run doc-check` for root workspace documentation with rustdoc warnings
+denied. `mise run test-quick` runs the cached fast checks; `mise run test`
+runs the full suite. For focused Rust tests, use `mise run test-rust`;
+`mise run loader-infra-test` checks loader and injector infrastructure without
+requiring the game.
 
 ## Build, stage and package
 
@@ -76,7 +87,7 @@ Game/
     defiance-loader.ini        bootstrap only: root, legacy plugins override
   DefianceLoader/
     plugins/                   plugin DLLs, one .plugin.json manifest each
-    config/                    core.ini, infantry.ini, weapons.ini, diagnostics.ini
+    config/settings.ini        every loader and plugin setting
     logs/defiance-loader.log
   mods/defiance_moving_actions/ generated animation assets (when included)
 ```
@@ -102,11 +113,11 @@ line and how often it can occur:
 `level = info` (the default) must give a short, readable log for a session
 without problems. Messages do not repeat the plugin version (the loader's
 plugin line carries it) or describe release history. Call stacks for code
-sites use the `[trace] sites` setting in `core.ini` rather than a log level.
+sites use the `[trace] sites` setting in `config/settings.ini` rather than a log level.
 
 ### Filter plugin logs
 
-Set the filters in `DefianceLoader/config/core.ini`, then restart the game:
+Set the filters in `DefianceLoader/config/settings.ini`, then restart the game:
 
 ```ini
 [logging]
@@ -130,8 +141,10 @@ output only: active diagnostic probes still capture and decode data.
 
 ### Startup dependency view
 
-At `level = debug` the log draws every plugin, its state, and what it depends
-on once plugins have started. `[logging] startup_view` picks the drawing:
+Once plugins have started, the log draws every plugin, its state, and what it
+depends on: at the debug level, or as errors when a plugin failed or was
+blocked, so the cause and what it holds back read in one place. A plugin that
+is not multiplayer-safe hangs under Core, whose guard it needs. `[logging] startup_view` picks the drawing:
 `graph` (the default) draws each dependency as a line, like `git log --graph`;
 `tree` nests each plugin under its deepest dependency and lists the others as
 "also needs". A dependency that another dependency already brings in is left
@@ -150,6 +163,10 @@ Plugin-specific suites have their own tasks (`mise tasks` lists them), for
 example `mise run squad-scroll-test`. CI runs the tests that need no game files
 on every code change.
 
+The Rust checks run independent workspaces concurrently; commands sharing a
+Cargo target directory stay sequential. Native vehicle-targeting startup and
+reload cases run in batches of at most four isolated test hosts.
+
 The vehicle braking walkthrough builds and installs one standalone plugin at a
 time. Its `mise run examples-build` and `mise run examples-test` commands build
 the Rust and C++ DLLs and exercise them in the game-free mock host;
@@ -161,6 +178,10 @@ release ZIP.
 its script and the tool modules it uses, the built DLLs, payloads and game DLLs
 it loads, and the Python package versions (`tools/stamp.py test`). A skipped
 test says so. `DEFIANCE_NO_STAMP=1` runs everything; do that before a release.
+Moving-action tests also track their generated binding profiles and build
+selection. The SDK smoke test tracks tracked and nonignored source files,
+matching the SDK package's source selection, so rebuilding ignored example
+outputs does not invalidate an otherwise current smoke-test result.
 
 ## Versions and releases
 
@@ -183,6 +204,34 @@ names each build's base, `tools/chainlayout.py` drafts a new build's layout
 from its base's, and the variant resolver finds its sites through the base's.
 The loader and every plugin check each target against the exact supported build
 before writing anything.
+
+### Resilience to game updates
+
+A game update, or a game DLL another mod changed, should cost only the features
+whose code actually moved. Design new plugins and changes to existing ones for
+that:
+
+- **Resolve at runtime, check per site.** Find each site by signature, RTTI or
+  an exported name, then check its expected bytes and instruction boundaries
+  before writing. A list of known builds or a whole-file hash may choose the
+  fast path, but should not be the only way a feature installs.
+- **Refuse narrowly.** When a site does not match, refuse that feature, or the
+  smallest group of writes that must land together, and log which site failed.
+  Do not fail a whole plugin, or Core, for one feature's site.
+- **Keep layout facts beside their checks.** Class offsets, vtable slots and
+  field sizes change between builds as code does. Derive them from the code
+  that uses them (an instruction's displacement read at the resolved site), or
+  check them against something observable, rather than carrying one build's
+  constant into another.
+- **Depend on Core only for what you use.** A plugin that resolves its own
+  sites and calls no Core service should not require `defiance.core`: Core
+  refuses some builds, and every plugin that requires it stops with it.
+- **Treat a match as evidence, not proof.** A signature that matches says the
+  bytes are there, not that the code means what it did. Where a wrong guess
+  could corrupt a save or desynchronise a multiplayer game, verify more (a
+  second site, a call target, a field read) before writing.
+- **Name the cost.** When a design ties a feature to the supported-build list,
+  say so in its README or commit message, with what a new build would need.
 
 ## The injector
 
@@ -261,7 +310,7 @@ disabled: foreign or partially installed hooks are refused.
 ## Hot reload
 
 For plugin development: set `hot_reload = true` under `[loader]` in
-`DefianceLoader/config/core.ini` and restart the game once. Afterwards, rebuild
+`DefianceLoader/config/settings.ini` and restart the game once. Afterwards, rebuild
 and copy the plugins while the game runs:
 
 ```bat
@@ -275,6 +324,18 @@ manifest sets `"hot_reload": false` loads only at startup (Core and the plugins
 that change the game while it starts, such as the expanded ammo menu and squad
 scrolling), and a plugin whose settings schema changed needs a restart.
 
+To build and stage only some plugins, name them:
+
+```bat
+mise run plugin-stage expanded-ammo-menu core
+```
+
+A plugin with `"hot_reload": true` loads from a copy in
+`DefianceLoader/cache/plugins`, so its DLL can be replaced while the game runs.
+One with `"hot_reload": false` loads in place, and Windows keeps a loaded DLL
+from being overwritten: stage it with the game closed (staging stops and says
+so otherwise).
+
 A managed plugin that fails startup initialization can recover after its
 corrected DLL is copied in. The loader waits for the replacement to settle,
 then retries it at the same menu/mission/save boundary and logs recovery with
@@ -286,10 +347,15 @@ settings are added to its config file with their defaults), and a plugin whose
 files are deleted is unloaded, with any plugin that needs it. The feature
 plugins shipped with the loader load this way too.
 
+The loader also scans the folders named in `[loader] extra_plugin_dirs`
+(absolute paths separated by `|`), after the plugins folder, and watches them
+the same way, so a plugin can load straight from its build output. See
+[Dev loop](plugin-authoring.md#dev-loop).
+
 ## Tracing callers in game
 
 To find what calls a function in the running game, name it in
-`DefianceLoader/config/core.ini` and restart:
+`DefianceLoader/config/settings.ini` and restart:
 
 ```ini
 [trace]

@@ -7,7 +7,7 @@
 
 use core::ffi::{c_void, CStr};
 use defiance_api::{
-    Api, NativeReplacementV1, PatchContractV1, PatchUnitV1, ABI_VERSION, LOG_ERROR,
+    Api, NativeReplacementV1, PatchContractV1, PatchUnitV1, ABI_VERSION, LOG_ERROR, LOG_INFO,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -25,16 +25,21 @@ pub struct Embedded {
 // accepted by the most recent successful install.
 static UNIT_PREPARED: AtomicUsize = AtomicUsize::new(0);
 
-fn log(api: &Api, message: &str) {
+fn log_at(api: &Api, level: u32, message: &str) {
     let text = std::ffi::CString::new(message.replace('\0', "")).unwrap_or_default();
-    unsafe { (api.log)(LOG_ERROR, text.as_ptr()) };
+    unsafe { (api.log)(level, text.as_ptr()) };
+}
+
+fn log(api: &Api, message: &str) {
+    log_at(api, LOG_ERROR, message);
 }
 
 /// Install the units of `units` resolved for the build Core recognised:
 /// Core prepares them, `cells` fills any named cell the hooks read (given a
 /// lookup from cell name to address) before they go live, and Core writes
 /// every site under this plugin's ownership. `replacements` and `call_detour`
-/// are `PatchV1::install`'s. Returns 0 when everything was written.
+/// are `PatchV1::install`'s. Returns 0 when everything was written, and then
+/// logs the plugin's one startup line naming the installed units.
 ///
 /// # Safety
 /// Call only during init, with the `api` the host passed; the replacements'
@@ -52,14 +57,22 @@ pub unsafe fn install(
     if host.abi_version != ABI_VERSION || host.reserved != 0 {
         return 1;
     }
-    let (Some(patch), Some(build)) = (unsafe { crate::services::patch() }, unsafe {
-        crate::services::build()
-    }) else {
+    // Build v2 names the build whose units this plugin takes, which on an
+    // unrecognized pair may differ from Core's; v1 names Core's.
+    let name = match (unsafe { crate::services::build_v2() }, units.first()) {
+        (Some(build), Some(unit)) => match std::ffi::CString::new(unit.name) {
+            Ok(unit) => unsafe { (build.unit_build)(unit.as_ptr()) },
+            Err(_) => return 1,
+        },
+        _ => unsafe { crate::services::build() }
+            .map_or(core::ptr::null(), |build| unsafe { (build.name)() }),
+    };
+    let Some(patch) = (unsafe { crate::services::patch() }) else {
         log(host, "this plugin needs Core's patch and build services");
         return 1;
     };
-    let name = unsafe { (build.name)() };
     if name.is_null() {
+        log(host, "Core names no build whose units apply");
         return 1;
     }
     let build = unsafe { CStr::from_ptr(name) }
@@ -101,6 +114,19 @@ pub unsafe fn install(
     };
     if status == 0 {
         UNIT_PREPARED.store(prepared as usize, Ordering::Release);
+        let names: Vec<&str> = units
+            .iter()
+            .filter(|unit| unit.build == build)
+            .map(|unit| unit.name)
+            .collect();
+        log_at(
+            host,
+            LOG_INFO,
+            &format!(
+                "installed units for the build {build}: {}",
+                names.join(", ")
+            ),
+        );
     }
     status
 }

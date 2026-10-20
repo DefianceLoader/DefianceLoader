@@ -8,7 +8,7 @@ import ctypes as C
 import argparse
 import json
 import pathlib
-from moving_test_memory import K, KEEP, alloc, p64, i32, f32, check
+from moving_test_memory import K, KEEP, alloc, p64, i32, f32, check, serve_game_symbols
 from capstone.x86 import X86_OP_MEM
 from pe import Image
 
@@ -170,6 +170,9 @@ def main():
     lib.defiance_plugin.restype = C.c_void_p
     plugin = C.cast(lib.defiance_plugin(), C.POINTER(Plugin)).contents
     check(plugin.name == b"defiance.moving-actions-sync" and plugin.abi_version == 5, "metadata")
+    # Core resolves the step for its entry hook (use 2) and the helper as an address (use 0).
+    serve_game_symbols(lib, base, {(b"weapon change step", 2): STEP,
+                                   (b"animation action queue", 0): row["helper"]})
     init = C.CFUNCTYPE(C.c_int, C.POINTER(Api))(plugin.init)
     check(init(None) != 0, "null API accepted")
     for field, value in (("abi_version", 4), ("reserved", 1)):

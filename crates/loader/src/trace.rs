@@ -1,4 +1,4 @@
-//! Diagnostic call-stack tracing (`[trace]` in core.ini): log who reaches an
+//! Diagnostic call-stack tracing (`[trace]` in settings.ini): log who reaches an
 //! address, as module+RVA frames, without patching it. A hardware execution
 //! breakpoint changes no code, so a site another plugin already hooks or
 //! patches can be traced too, which a hook could not.
@@ -468,9 +468,10 @@ pub fn start(addresses: &[(usize, String)], hits: u32, sink: fn(&str)) -> Result
     Ok(())
 }
 
+type DeferredSites = (Vec<(usize, String)>, u32);
+
 /// `[trace] when = mission`: the sites to arm once a mission loads.
-static DEFERRED: std::sync::Mutex<Option<(Vec<(usize, String)>, u32)>> =
-    std::sync::Mutex::new(None);
+static DEFERRED: std::sync::Mutex<Option<DeferredSites>> = std::sync::Mutex::new(None);
 
 /// Keep `addresses` to arm when the first mission loads ([`start_deferred`]).
 pub fn defer(addresses: Vec<(usize, String)>, hits: u32) {
@@ -489,7 +490,7 @@ pub fn start_deferred() {
 }
 
 unsafe extern "C" fn service_trace(address: usize, hits: u32, label: *const c_char) -> i32 {
-    let Some(label) = crate::crash::service_label(label) else {
+    let Some(label) = (unsafe { crate::crash::service_label(label) }) else {
         return 1;
     };
     if !(1..=1000).contains(&hits) {
@@ -897,7 +898,7 @@ mod tests {
 
     #[test]
     fn frames_in_a_crash_range_are_named_by_it() {
-        let block = vec![0u8; 64];
+        let block = [0u8; 64];
         let start = block.as_ptr() as usize;
         crate::crash::map(start, start + 64, "test.payload");
         assert_eq!(describe(start + 0x24), "test.payload+0x24");
@@ -1055,12 +1056,13 @@ mod tests {
         assert_eq!(unsafe { service_trace(other, 5, core::ptr::null()) }, 1);
         assert_eq!(unsafe { service_trace(other, 5, label) }, 0);
         assert_eq!(unsafe { service_trace(other, 5, label) }, 3);
+        // Exercise the live site before filler breakpoints inside its function can auto-release.
+        assert_eq!(untraced(1), 2, "a traced function still runs");
         let spare: Vec<usize> = (1..MAX_SITES).map(|i| other + i).collect();
         for &address in &spare {
             add(address, 1, "filler", collect).unwrap();
         }
         assert_eq!(unsafe { service_trace(address, 5, label) }, 2);
-        assert_eq!(untraced(1), 2, "a traced function still runs");
         assert_eq!(unsafe { service_stop(other) }, 0);
         assert_eq!(unsafe { service_stop(other) }, 1);
         for &address in &spare {

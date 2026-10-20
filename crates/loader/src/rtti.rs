@@ -31,13 +31,16 @@ use defiance_core::rtti;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
+type ModuleImages = HashMap<&'static str, (usize, Vec<u8>)>;
+type ResolvedClasses = HashMap<String, Option<(usize, Vec<usize>)>>;
+
 /// The modules the game's classes live in, in the order they are searched.
 const MODULES: [&str; 2] = ["logic.dll", "game.dll"];
 /// Each module's image, read once. A full RTTI scan is expensive, so it is
 /// done lazily and the result cached per class in `RESOLVED`.
-static IMAGES: OnceLock<Mutex<HashMap<&'static str, (usize, Vec<u8>)>>> = OnceLock::new();
+static IMAGES: OnceLock<Mutex<ModuleImages>> = OnceLock::new();
 /// Resolved classes, as (module base, method rvas).
-static RESOLVED: OnceLock<Mutex<HashMap<String, Option<(usize, Vec<usize>)>>>> = OnceLock::new();
+static RESOLVED: OnceLock<Mutex<ResolvedClasses>> = OnceLock::new();
 
 /// `defiance-rtti.ini`: the `[build]` hashes it was written for, and the
 /// class -> { name -> slot } entries.
@@ -48,7 +51,7 @@ struct Names {
 
 static NAMES: OnceLock<Names> = OnceLock::new();
 
-fn images() -> &'static Mutex<HashMap<&'static str, (usize, Vec<u8>)>> {
+fn images() -> &'static Mutex<ModuleImages> {
     IMAGES.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -187,7 +190,8 @@ mod tests {
 
     #[test]
     fn parses_a_name_table_and_checks_the_build() {
-        let path = std::env::temp_dir().join("defiance-rtti-test.ini");
+        let path =
+            std::env::temp_dir().join(format!("defiance-rtti-test-{}.ini", std::process::id()));
         // no [build] section: the names parse, but the table is not usable
         std::fs::write(
             &path,

@@ -7,7 +7,9 @@ use std::path::Path;
 /// about it: its image base (the absolute addresses in a vtable are relative to
 /// it) and which rvas are executable.
 pub struct Mapped {
+    /// The image base the file prefers, from its optional header.
     pub base: usize,
+    /// The mapped bytes, indexed by rva.
     pub image: Vec<u8>,
     /// (start, end) rva ranges of the executable sections
     pub code: Vec<(usize, usize)>,

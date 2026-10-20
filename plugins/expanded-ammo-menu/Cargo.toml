@@ -1,14 +1,20 @@
 [package]
 name = "defiance-plugin-expanded-ammo-menu"
-version = "0.7.0"
+version = "0.8.0"
 license = "MPL-2.0"
 edition = "2021"
 [workspace]
 [lib]
 crate-type = ["cdylib", "rlib"]
+[features]
+# Investigation logging (`// diagnostic:` in the source). Never shipped.
+diagnostics = []
 [dependencies]
 defiance-api = { path = "../../crates/api" }
-defiance-feature-sdk = { path = "../../crates/feature-sdk" }
+defiance-plugin = { path = "../../crates/plugin" }
+defiance-sites = { path = "../../crates/sites" }
+
+[dev-dependencies]
 defiance-core = { path = "../../crates/core" }
 [build-dependencies]
 defiance-build-support = { path = "../../crates/build-support" }

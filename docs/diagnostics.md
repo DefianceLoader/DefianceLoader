@@ -8,7 +8,7 @@ can run while Core is disabled.
 
 The default probe file is
 `DefianceLoader/config/diagnostics-probes.json`. Set `probe_file` in
-`DefianceLoader/config/diagnostics.ini` to an absolute path or to a filename
+`DefianceLoader/config/settings.ini` to an absolute path or to a filename
 under the loader's config directory. A bootstrap `root` override changes that
 directory too. The loader resolves the filename before passing it to the
 plugin, and the startup log reports the full path. The worker checks the file
@@ -23,7 +23,7 @@ is logged as an error. Probe-file messages use the `diagnostics:` log prefix.
 Probe hits and census reports are written at debug
 ([log levels](development.md#log-levels)); arming, site resolution and the
 finished summary are info. To read hits, set `level = debug` under `[logging]`
-in `core.ini`. To focus the written log on selected plugins, use the
+in `settings.ini`. To focus the written log on selected plugins, use the
 [plugin log filters](development.md#filter-plugin-logs). Diagnostics messages
 carry the `[defiance.diagnostics]` source tag. Filtering output does not stop
 an enabled probe's capture work.

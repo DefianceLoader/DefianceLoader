@@ -7,10 +7,16 @@ mod orders;
 mod sites;
 mod targeting;
 mod ui;
-defiance_feature_sdk::service_handshake!();
+defiance_plugin::service_handshake!();
 
 /// Every supported build's unit (`build.rs`).
 static UNITS: &[Embedded] = include!(concat!(env!("OUT_DIR"), "/units.rs"));
+/// Describe the plugin's expected writes for the current host and game build.
+///
+/// # Safety
+/// `api` must be null or point to a readable, ABI-compatible host `Api` for
+/// this call. For a non-null pointer, its callbacks must remain valid while
+/// native sites and the expected-write contract are resolved.
 #[no_mangle]
 pub unsafe extern "C" fn defiance_patch_contract_v1(
     api: *const Api,
@@ -56,11 +62,11 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
 pub extern "C" fn defiance_plugin() -> *const Plugin {
     defiance_api::leak(Plugin {
         abi_version: ABI_VERSION,
-        name: b"defiance.vehicle-special-fire\0".as_ptr().cast(),
+        name: c"defiance.vehicle-special-fire".as_ptr(),
         version: concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast(),
         init,
         stop: None,
     })
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();

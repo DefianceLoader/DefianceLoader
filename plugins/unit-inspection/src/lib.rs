@@ -66,13 +66,14 @@ use defiance_api::{
     PATCH_KIND_CALL, PATCH_KIND_ENTRY, RELATION_ABANDONED, RELATION_ALLY, RELATION_ENEMY,
     RELATION_NEUTRAL,
 };
-use defiance_core::sites::{code_ranges, Image};
+use defiance_plugin::startup::Features;
+use defiance_sites::{code_ranges, Image};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, AtomicUsize, Ordering};
 
 mod patterns;
 mod sites;
 
-defiance_feature_sdk::service_handshake!();
+defiance_plugin::service_handshake!();
 
 pub use patterns::*;
 
@@ -497,7 +498,7 @@ fn resolve(api: &Api) -> Result<(usize, sites::Sites, Vec<u8>), InstallError> {
     }
     let size = unsafe { (api.module_size)(base.cast()) };
     let mut image = unsafe { core::slice::from_raw_parts(base, size) }.to_vec();
-    if let Some(original) = unsafe { defiance_feature_sdk::services::original() } {
+    if let Some(original) = unsafe { defiance_plugin::services::original() } {
         for (start, end) in code_ranges(&image) {
             let end = end.min(size);
             if start < end {
@@ -577,13 +578,13 @@ fn contract_entry(
     rva: usize,
     kind: u32,
     exact_len: Option<usize>,
-) -> Option<defiance_feature_sdk::contract::Patch> {
+) -> Option<defiance_plugin::contract::Patch> {
     let bytes = image.get(rva..rva.checked_add(64)?.min(image.len()))?;
     let len = match exact_len {
         Some(len) => len,
-        None => defiance_core::decode::displaced(bytes, 5).ok()?,
+        None => defiance_sites::decode::displaced(bytes, 5).ok()?,
     };
-    Some(defiance_feature_sdk::contract::Patch {
+    Some(defiance_plugin::contract::Patch {
         module: c"game.dll",
         rva,
         kind,
@@ -602,7 +603,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
     let (_, sites, image) = match resolve(api_ref) {
         Ok(resolved) => resolved,
         Err(InstallError::UnsupportedBuild(_)) => {
-            return unsafe { defiance_feature_sdk::contract::build(api, Vec::new()) };
+            return unsafe { defiance_plugin::contract::build(api, Vec::new()) };
         }
         Err(InstallError::Failed(_)) => return core::ptr::null(),
     };
@@ -619,7 +620,7 @@ unsafe extern "C" fn patch_contract(api: *const Api) -> *const PatchContractV1 {
         };
         patches.push(patch);
     }
-    unsafe { defiance_feature_sdk::contract::build(api, patches) }
+    unsafe { defiance_plugin::contract::build(api, patches) }
 }
 
 unsafe extern "C" fn init(api: *const Api) -> i32 {
@@ -630,7 +631,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
     if api.abi_version != ABI_VERSION || api.reserved != 0 {
         return 1;
     }
-    let flag = |key: &str| unsafe { defiance_feature_sdk::boolean(api, ID, key) };
+    let flag = |key: &str| unsafe { defiance_plugin::boolean(api, ID, key) };
     let (Ok(allied), Ok(neutral), Ok(enemy), Ok(ally_toggles)) = (
         flag("show_allied"),
         flag("show_neutral"),
@@ -644,7 +645,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
     ENEMY.store(enemy, Ordering::Relaxed);
     ALLY_TOGGLES.store(ally_toggles, Ordering::Relaxed);
     for (slot, (key, default)) in COLOURS.iter().zip(COLOUR_SETTINGS) {
-        let text = unsafe { defiance_feature_sdk::string(api, ID, key) }.unwrap_or_default();
+        let text = unsafe { defiance_plugin::string(api, ID, key) }.unwrap_or_default();
         let colour = parse_colour(&text).unwrap_or_else(|| {
             say(
                 api,
@@ -659,7 +660,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
         slot.store(colour, Ordering::Relaxed);
     }
     LOG.store(api.log as usize, Ordering::Relaxed);
-    let Some(service) = (unsafe { defiance_feature_sdk::services::relation() }) else {
+    let Some(service) = (unsafe { defiance_plugin::services::relation() }) else {
         say(
             api,
             LOG_WARN,
@@ -670,28 +671,13 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
     RELATIONS.store((service as *const RelationV1).cast_mut(), Ordering::Release);
     match resolve(api).and_then(|(base, sites, _)| install(api, base, &sites)) {
         Ok(()) => {
-            let who: Vec<&str> = [(allied, "allied"), (neutral, "neutral"), (enemy, "enemy")]
-                .into_iter()
-                .filter(|(on, _)| *on)
-                .map(|(_, name)| name)
-                .collect();
-            say(
-                api,
-                LOG_INFO,
-                &format!(
-                    "unit inspection: full details for {} squads{}",
-                    if who.is_empty() {
-                        "no".to_string()
-                    } else {
-                        who.join(", ")
-                    },
-                    if allied && ally_toggles {
-                        "; allies' weapon toggles work"
-                    } else {
-                        ""
-                    }
-                ),
-            );
+            // Allies' weapon toggles need allied details shown.
+            let mut features = Features::new("unit inspection");
+            features.record("show_allied", allied);
+            features.record("show_neutral", neutral);
+            features.record("show_enemy", enemy);
+            features.record("ally_weapon_toggles", allied && ally_toggles);
+            unsafe { features.log(api) };
             0
         }
         Err(InstallError::UnsupportedBuild(reason)) => {
@@ -727,11 +713,13 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
 }
 
 #[no_mangle]
+/// # Safety
+/// `api` must point to a readable API table for the duration of this call.
 pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const PatchContractV1 {
     unsafe { patch_contract(api) }
 }
 
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();
 
 #[cfg(test)]
 mod tests {

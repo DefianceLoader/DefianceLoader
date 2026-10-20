@@ -55,6 +55,33 @@ struct Source {
     ai: usize,
     records: Vec<[u64; 9]>,
     states: Vec<State>,
+    /// Each record's counted users, in [`state`]'s order.
+    bands: Vec<Vec<Band>>,
+}
+/// One counted user of a card: its readiness ([`readiness`]), or disabled.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Band {
+    pub ready: f32,
+    pub disabled: bool,
+}
+/// What a card's reload bar shows: its enabled and counted users, its ready
+/// share ([`State::reload_share`]) and each counted user's band.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Reload {
+    pub enabled: u32,
+    pub total: u32,
+    pub share: f32,
+    pub bands: Vec<Band>,
+}
+impl Reload {
+    fn new(state: State, bands: Vec<Band>) -> Self {
+        Self {
+            enabled: state.enabled,
+            total: state.total,
+            share: state.reload_share(),
+            bands,
+        }
+    }
 }
 #[derive(Clone, Copy, Default)]
 struct State {
@@ -103,6 +130,7 @@ impl State {
 struct Card {
     record: [u64; 9],
     state: State,
+    bands: Vec<Band>,
 }
 fn field(r: &[u64; 9], at: usize) -> u32 {
     (r[at / 8] >> ((at % 8) * 8)) as u32
@@ -114,7 +142,8 @@ fn set_field(r: &mut [u64; 9], at: usize, v: u32) {
 fn cards(sources: &[Source]) -> Vec<Card> {
     let mut result = BTreeMap::<u64, Card>::new();
     for source in sources {
-        for (r, state) in source.records.iter().zip(&source.states) {
+        let records = source.records.iter().zip(&source.states);
+        for ((r, state), bands) in records.zip(&source.bands) {
             if r[0] == 0 || state.total == 0 {
                 continue;
             }
@@ -126,12 +155,14 @@ fn cards(sources: &[Source]) -> Vec<Card> {
                 let disabled = u32::from(field(&card.record, 0x3c) != 0 && field(r, 0x3c) != 0);
                 set_field(&mut card.record, 0x3c, disabled);
                 card.state.merge(*state);
+                card.bands.extend_from_slice(bands);
             } else {
                 result.insert(
                     r[0],
                     Card {
                         record: *r,
                         state: *state,
+                        bands: bands.clone(),
                     },
                 );
             }
@@ -201,8 +232,13 @@ unsafe fn guns(ai: usize) -> Vec<usize> {
     }
     result
 }
-unsafe fn state(record: &[u64; 9], index: usize, users: &[(Vec<usize>, usize)]) -> State {
+unsafe fn state(
+    record: &[u64; 9],
+    index: usize,
+    users: &[(Vec<usize>, usize)],
+) -> (State, Vec<Band>) {
     let mut state = State::default();
+    let mut bands = Vec::new();
     for (guns, facet) in users {
         let mut usable = false;
         let mut disabled = field(record, 0x3c) != 0;
@@ -228,13 +264,15 @@ unsafe fn state(record: &[u64; 9], index: usize, users: &[(Vec<usize>, usize)]) 
         }
         if usable {
             state.total += 1;
+            let ready = if disabled { 0.0 } else { readiness(progress) };
             if !disabled {
                 state.enabled += 1;
-                state.ready += readiness(progress);
+                state.ready += ready;
             }
+            bands.push(Band { ready, disabled });
         }
     }
-    state
+    (state, bands)
 }
 /// Core's snapshot of the selected entities, in the game's selection order.
 /// The count is checked again after the copy, so a selection that changes
@@ -261,86 +299,109 @@ unsafe fn sources(menu: usize) -> Option<Vec<Source>> {
     if context == 0 {
         return None;
     }
-    let selected = selected(context)?;
-    let mut entities = Vec::new();
     let mut seen = BTreeSet::new();
-    for mut e in selected {
-        let f = get(e, 0xb0);
-        if f == 0 {
-            continue;
-        }
-        let facet = read(f + 0x50);
-        if facet == 0 {
-            continue;
-        }
-        // A soldier stands for his squad. Any other selected unit (a squad or
-        // a vehicle) is its own source; the ownership, AI, pool and gun checks
-        // below leave out anything without ammunition of its own.
-        if kind(e, 0x20) {
-            let parent = read(facet + 0x28);
-            if parent == 0 {
-                continue;
-            }
-            let weak = read(parent + 0x10);
-            if weak == 0 {
-                continue;
-            }
-            e = read(weak + 0x10);
-        }
-        if e != 0 && seen.insert(e) {
-            entities.push(e);
-        }
-    }
     let mut result = Vec::new();
-    for e in entities {
-        let facets = get(e, 0xb0);
-        if facets == 0 {
-            continue;
+    for e in selected(context)? {
+        let e = squad_of(e);
+        if e != 0 && seen.insert(e) {
+            result.extend(source(e)?);
         }
-        let team = read(facets + 0x20);
-        if team == 0 || get(team, 0x80) as u8 == 0 {
-            continue;
-        }
-        let ai = read(facets + 0x28);
-        if ai == 0 {
-            continue;
-        }
-        let pool = get(ai, offsets().pool_get);
-        if pool == 0 {
-            continue;
-        }
-        let header = get(pool, 0x48);
-        if header == 0 {
-            continue;
-        }
-        let users: Vec<_> = members(ai, read(facets + 0x50))?
-            .into_iter()
-            .map(|(ai, facet)| (guns(ai), facet))
-            .collect();
-        // Only a source with guns has ammunition of its own to show.
-        if users.iter().all(|(guns, _)| guns.is_empty()) {
-            continue;
-        }
-        let mut records = Vec::new();
-        let mut states = Vec::new();
-        for at in vector(header, 0x48, 128)? {
-            let mut record = *(at as *const [u64; 9]);
-            // Count selected compatible users, including partial-squad pins.
-            let index = records.len();
-            let state = state(&record, index, &users);
-            set_field(&mut record, 0x3c, u32::from(state.enabled == 0));
-            set_field(&mut record, 0x34, state.total);
-            records.push(record);
-            states.push(state);
-        }
-        result.push(Source {
-            entity: e,
-            ai,
-            records,
-            states,
-        });
     }
     Some(result)
+}
+/// The entity whose ammunition a selected entity shows: a soldier's squad, or
+/// the entity itself; 0 when it has no squad facet or a soldier's squad is gone.
+unsafe fn squad_of(e: usize) -> usize {
+    let f = get(e, 0xb0);
+    if f == 0 {
+        return 0;
+    }
+    let facet = read(f + 0x50);
+    if facet == 0 {
+        return 0;
+    }
+    // A soldier stands for his squad. Any other selected unit (a squad or a
+    // vehicle) is its own source; [`source`] leaves out anything without
+    // ammunition of its own.
+    if !kind(e, 0x20) {
+        return e;
+    }
+    let parent = read(facet + 0x28);
+    if parent == 0 {
+        return 0;
+    }
+    let weak = read(parent + 0x10);
+    if weak == 0 {
+        return 0;
+    }
+    read(weak + 0x10)
+}
+/// An entity's pool records with their selected users. `Some(None)` skips an
+/// entity without ammunition of its own; `None` is an unreadable roster or pool.
+unsafe fn source(e: usize) -> Option<Option<Source>> {
+    let facets = get(e, 0xb0);
+    if facets == 0 {
+        return Some(None);
+    }
+    let team = read(facets + 0x20);
+    if team == 0 || get(team, 0x80) as u8 == 0 {
+        return Some(None);
+    }
+    let ai = read(facets + 0x28);
+    if ai == 0 {
+        return Some(None);
+    }
+    let pool = get(ai, offsets().pool_get);
+    if pool == 0 {
+        return Some(None);
+    }
+    let header = get(pool, 0x48);
+    if header == 0 {
+        return Some(None);
+    }
+    let users: Vec<_> = members(ai, read(facets + 0x50))?
+        .into_iter()
+        .map(|(ai, facet)| (guns(ai), facet))
+        .collect();
+    // Only a source with guns has ammunition of its own to show.
+    if users.iter().all(|(guns, _)| guns.is_empty()) {
+        return Some(None);
+    }
+    let mut records = Vec::new();
+    let mut states = Vec::new();
+    let mut bands = Vec::new();
+    for at in vector(header, 0x48, 128)? {
+        let mut record = *(at as *const [u64; 9]);
+        // Count selected compatible users, including partial-squad pins.
+        let index = records.len();
+        let (state, users) = state(&record, index, &users);
+        set_field(&mut record, 0x3c, u32::from(state.enabled == 0));
+        set_field(&mut record, 0x34, state.total);
+        records.push(record);
+        states.push(state);
+        bands.push(users);
+    }
+    Some(Some(Source {
+        entity: e,
+        ai,
+        records,
+        states,
+        bands,
+    }))
+}
+/// The focused unit's reload bars in pool order, which is the native view's
+/// slot order (`fillSlot` takes the record index as its slot).
+pub unsafe fn native(entity: usize) -> Option<Vec<Reload>> {
+    if entity == 0 {
+        return None;
+    }
+    let e = squad_of(entity);
+    if e == 0 {
+        return None;
+    }
+    let source = source(e)??;
+    let reloads = source.states.into_iter().zip(source.bands);
+    Some(reloads.map(|(s, b)| Reload::new(s, b)).collect())
 }
 #[derive(Default)]
 struct View {
@@ -350,21 +411,29 @@ struct View {
 }
 thread_local! { static VIEW: RefCell<View> = RefCell::new(View::default()); }
 pub unsafe fn configure(base: usize, rvas: &[usize; 8], hover: &[usize; 8]) -> Result<(), String> {
-    let snapshot = defiance_feature_sdk::services::selection_snapshot()
+    let snapshot = defiance_plugin::services::selection_snapshot()
         .ok_or("selection snapshot service unavailable")?;
     SNAPSHOT.get_or_init(|| snapshot);
-    FUNCTIONS.get_or_init(|| rvas.map(|rva| base + rva));
+    set_functions(base, rvas);
     HOVER_FUNCTIONS.get_or_init(|| hover.map(|rva| base + rva));
     Ok(())
 }
-unsafe fn visibility(widget: usize, value: u8) {
+/// The card helpers, in [`crate::sites::Sites::combined`] order. The reload
+/// bars need only these, not the selection snapshot.
+pub fn set_functions(base: usize, rvas: &[usize; 8]) {
+    FUNCTIONS.get_or_init(|| rvas.map(|rva| base + rva));
+}
+pub fn functions() -> Option<&'static [usize; 8]> {
+    FUNCTIONS.get()
+}
+pub unsafe fn visibility(widget: usize, value: u8) {
     if widget != 0 {
         std::mem::transmute::<usize, unsafe extern "C" fn(usize, u8)>(read(read(widget) + 0x48))(
             widget, value,
         );
     }
 }
-unsafe fn progress(widget: usize, value: f32, functions: &[usize; 8]) {
+pub unsafe fn progress(widget: usize, value: f32, functions: &[usize; 8]) {
     if widget == 0 {
         return;
     }
@@ -398,17 +467,15 @@ unsafe fn decorate(slot: usize, card: &Card, functions: &[usize; 8]) {
     };
     progress(read(slot + 0x50), fraction, functions);
 }
-pub unsafe fn render(menu: usize, count: usize) {
+/// Draw combined cards over the native ones when two or more units with
+/// ammunition are selected, and return the reload bars drawn, by slot.
+pub unsafe fn render(menu: usize, count: usize) -> Option<Vec<Reload>> {
     VIEW.with(|v| *v.borrow_mut() = View::default());
-    let Some(sources) = sources(menu) else {
-        return;
-    };
+    let sources = sources(menu)?;
     if sources.len() < 2 {
-        return;
+        return None;
     }
-    let Some(functions) = FUNCTIONS.get() else {
-        return;
-    };
+    let functions = FUNCTIONS.get()?;
     let cards = cards(&sources);
     for index in 0..count {
         let slot = menu + 0x180 + index * 0xb8;
@@ -437,6 +504,8 @@ pub unsafe fn render(menu: usize, count: usize) {
             types: cards.iter().take(count).map(|c| c.record[0]).collect(),
         }
     });
+    let reloads = cards.into_iter().take(count);
+    Some(reloads.map(|c| Reload::new(c.state, c.bands)).collect())
 }
 
 unsafe fn card_index(menu: usize, widget: usize, count: usize) -> Option<usize> {
@@ -751,6 +820,9 @@ mod tests {
         assert_eq!(all.reload_share(), 3.5 / 4.0);
         assert_eq!(State::default().reload_share(), 0.0);
     }
+    fn band(ready: f32, disabled: bool) -> Band {
+        Band { ready, disabled }
+    }
     fn record(id: u64, capacity: u32, rounds: u32, disabled: u32) -> [u64; 9] {
         let mut r = [0; 9];
         r[0] = id;
@@ -771,6 +843,7 @@ mod tests {
                 entity: 1,
                 ai: 11,
                 records: vec![record(100, 10, 8, 0), record(200, 20, 9, 1)],
+                bands: vec![vec![band(1.0, false)], vec![band(0.0, true)]],
                 states: vec![
                     State {
                         enabled: 1,
@@ -787,6 +860,7 @@ mod tests {
                 entity: 2,
                 ai: 22,
                 records: vec![record(300, 5, 2, 0), record(100, 10, 3, 1)],
+                bands: vec![vec![band(0.5, false)], vec![band(0.0, true)]],
                 states: vec![
                     State {
                         enabled: 1,
@@ -812,5 +886,8 @@ mod tests {
         assert_eq!(field(&cards[1].record, 0x3c), 1);
         assert_eq!(cards[0].state.label(), "1/2");
         assert_eq!(cards[1].state.label(), "1");
+        // A card's bands are its sources' users in selection order.
+        assert_eq!(cards[0].bands, vec![band(1.0, false), band(0.0, true)]);
+        assert_eq!(cards[2].bands, vec![band(0.5, false)]);
     }
 }

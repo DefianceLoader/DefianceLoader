@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "defiance-api"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "defiance-build-support"
@@ -13,12 +13,20 @@ version = "0.1.0"
 [[package]]
 name = "defiance-core"
 version = "0.1.0"
+dependencies = [
+ "defiance-sites",
+]
 
 [[package]]
 name = "defiance-plugin-legion-vehicle-hacking"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
  "defiance-core",
+ "defiance-sites",
 ]
+
+[[package]]
+name = "defiance-sites"
+version = "0.1.0"

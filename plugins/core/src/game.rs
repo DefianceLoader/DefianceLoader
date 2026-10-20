@@ -196,8 +196,12 @@ mod tests {
             assert_eq!(copy_members(p, out.as_mut_ptr(), 1), 2);
             assert_eq!(out, [9usize as *mut c_void; 2]);
             assert_eq!(copy_members(p, out.as_mut_ptr(), 2), 2);
-            assert_eq!(out, [1usize as *mut c_void, 2usize as *mut c_void]);
+            assert_eq!(
+                out,
+                [std::ptr::dangling_mut::<c_void>(), 2usize as *mut c_void]
+            );
             vector[1] = vector[0] + 3;
+            std::hint::black_box(&vector);
             assert_eq!(copy_members(p, out.as_mut_ptr(), 2), usize::MAX);
         }
     }

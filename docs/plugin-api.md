@@ -3,7 +3,7 @@
 This reference describes the implemented surface, not planned game bindings.
 Author workflow: [plugin authoring](plugin-authoring.md). Source of truth:
 [Rust ABI](../crates/api/src/lib.rs), [C/C++ header](../crates/api/include/defiance.h),
-[Rust SDK](../crates/feature-sdk/src/lib.rs).
+[Rust SDK](../crates/plugin/src/lib.rs).
 
 ## Base ABI 5
 
@@ -55,6 +55,21 @@ original bytes; `after` may also specify exact replacement bytes. Leave
 `after` null/zero for runtime-linked branches and hooks. An empty entry list
 declares that `init` must stage no writes.
 
+`before` is the exact bytes the staged request replaces, so `before_len` is
+the length that request covers; the loader compares content, not just length:
+
+| Kind | `before` / `before_len` |
+| --- | --- |
+| `ENTRY` from `hook_exact` | the `displaced` bytes at `target` |
+| `ENTRY` from `hook` | the whole instructions `hook` decodes to cover a 5-byte jump; prefer `hook_exact` so the length is yours |
+| `CALL` | the 5-byte `E8 rel32` call instruction at `site` |
+| `BYTES` | the `before` buffer passed to `patch_bytes`, `length` bytes |
+
+`before_len` is 1 to 4096. `after_len` is either `before_len`, with non-null
+`after` that must equal the staged replacement, or 0 with null `after`. A
+contract with a null `module` or `before`, more than 4096 entries, or another
+kind is refused before matching.
+
 The loader requires a one-to-one match: a missing, unexpected, duplicated, or
 different-kind request refuses the plugin before commit and blocks its
 dependants. `patch_contract: true` in a managed plugin's sidecar manifest makes
@@ -87,6 +102,95 @@ Entry trampolines reject displaced instructions requiring relative/RIP-relative
 relocation. Distant detours can use owned near relays. Failed initialization
 discards its staged requests; an incomplete published rollback stops further
 plugin startup. Never free a detour while any game code can still reach it.
+
+## Hook ownership and coexistence
+
+Every write the loader makes has one owner. `hook`, `hook_exact`, `hook_call`
+and `patch_bytes` all claim a byte range in one registry: an entry hook claims
+the displaced instructions at the function's start, a call hook the five bytes
+of its `call` instruction, and a byte patch exactly the bytes it replaces. Two
+claims conflict when their ranges overlap, whatever calls made them. Nothing is
+chained or shared, so there is no way for a second plugin to add its detour to
+a function another plugin already entry-hooks.
+
+**What conflicts:**
+
+- Two entry hooks on the same function, from any two plugins.
+- An entry hook and a call hook or byte patch inside its displaced bytes.
+- Two call hooks on the same call instruction.
+- Two byte patches that share a byte, including two writes to the same vtable
+  slot.
+- A plugin's own requests that overlap each other.
+
+**What coexists:**
+
+- Call hooks on different call instructions, including several plugins each
+  hooking different calls to the same function, and a call hook on a call to a
+  function another plugin entry-hooks. A call hook redirects only its own call;
+  its returned original is the callee, which still runs through that entry hook.
+- A vtable slot write (`patch_bytes` on the slot's eight bytes) and an entry
+  hook on the function the slot points to: the slot and the function's code are
+  different ranges. The slot's expected bytes are the function pointer, and a
+  call through it still reaches the entry-hooked function. Rust's
+  `defiance_plugin::vtable` and C++'s `defiance::resolve_slot` resolve the slot
+  by RTTI class and index and make this write.
+- Reading. `find_pattern`, `find_pattern_at`, the original service and Core's
+  `game-symbols` service match against the image as it was before any plugin
+  wrote, so another plugin's hook neither hides nor changes a signature.
+
+Core's `game-symbols` service hands out addresses only. A name's `entry hook`
+use means the caller hooks that entry itself through the calls above, so two
+plugins using the same name that way conflict like any two entry hooks.
+
+**How a conflict resolves.** Managed plugins stage their requests during `init`,
+and each staged call returns 0 even when it overlaps another plugin's staged
+range: the loader resolves overlaps afterwards, in plan order. The plan puts
+dependencies first and managed plugins before legacy ones, and orders the rest
+by plugin ID. For each overlap the earlier owner keeps its range; the later
+plugin is refused as a whole, not just the overlapping request, and is
+stopped if its `init` succeeded, and every plugin that requires it is blocked.
+The loader log names both owners:
+
+```text
+unified patch plan: refusing <plugin id>: <owner> <kind> at <module>+<rva> (...) overlaps <owner> <kind> at ...
+```
+
+The refused plugin's state reads `unified patch conflict: ...` with the same
+description, and its dependants' read ``required `<plugin id>` was refused by
+the unified patch plan``. Ranges already published always win: a request that
+overlaps one, from any plugin (a legacy plugin, a managed group after a legacy
+initializer, a hot-added or reloaded plugin), returns nonzero at once and the
+log names the owner, for example
+`<address> is already hooked as a function by <owner> (plugin <index>)` or
+`byte patch overlaps <owner>`. The return value does not say who the owner is;
+the [patch-owners service](#loader-service-patch-owners-v1) does, for a range
+already published or staged.
+
+Because the outcome depends on plugin IDs and on which plugins a player has
+installed, a plugin that relies on winning a contested entry works on one
+install and is refused on another. Avoid contested entries instead.
+
+**When the function you need is taken.** [Hooked sites](hooked-sites.md) lists
+every range the shipped plugins write on the reference build and the newest
+build of each store, generated from the loader's own startup. At run time, the
+[patch-owners service](#loader-service-patch-owners-v1) names the owner of a
+range in this install, so a plugin can check its entry during `init` and take
+the fallback below instead of being refused. A plugin staged after yours is
+not there yet when you ask; the plan still resolves that overlap after every
+`init`. If your entry is taken:
+
+1. Hook its call sites. Find each direct `call` to the function you care about
+   and give each its own `hook_call`; check that none lies inside a range on
+   that page. This sees every call through those sites but not calls through
+   function pointers, vtables or tail jumps, so check those paths too.
+2. Hook one level up or down: a caller whose entry is free, or a function the
+   taken one calls.
+3. Ask for a Core service or a catalog symbol that exposes what you need, with
+   the *Symbol request* issue template. A service lets several plugins share
+   one hook that Core owns.
+
+Never patch over another plugin's range or its trampoline, and never rely on
+start order between plugins that do not depend on each other.
 
 ## Optional service API v1
 
@@ -121,35 +225,115 @@ the registry. Lookup is not a sandbox or proof that a table's callback is safe.
 
 ## Rust SDK functions
 
+The Rust SDK is the `defiance-plugin` crate ([crates/plugin](../crates/plugin)),
+which depends only on `defiance-api` and `defiance-sites`. Every function in it
+is a convenience over the C ABI above: the C column names what a C or C++
+plugin calls for the same result. Rows marked *sugar* add no host capability;
+they exist because the Rust form needs a safe type, an owned allocation or a
+panic hook that C has no counterpart for, and the reason is given. Anything
+the SDK can do that C cannot is a bug, not a feature.
+
 All pointer-taking functions marked unsafe retain the ABI's lifetime and
 threading obligations; wrappers do not validate game objects.
 
-| Function | Purpose |
-|---|---|
-| `raw(api, plugin_id, key)` | Copy a configuration string into `Option<String>`. |
-| `string`, `boolean`, `integer` | Typed configuration lookup returning `Result<_, ConfigError>`. Missing values are errors, not silently chosen defaults. |
-| `parse_bool`, `parse_integer` | Parse the corresponding textual forms without a host. |
-| `service_handshake!()` | Export the optional handshake once per DLL. |
-| `services::accept(ptr)` | Validate/cache the loader extension; normally called only by the macro. |
-| `services::available()` | Whether a valid handshake was received; does not mean a provider exists. |
-| `services::register<T>(name, version, &'static T)` | Register a permanent table, using `size_of::<T>()`; returns an error code. Requires a C-compatible contract, despite the generic type. |
-| `services::query<T>(provider, name, version)` | Resolve a table with matching size/alignment. Caller must choose the correct C-compatible type. |
-| `services::crash_ranges()` | Resolve the loader's crash-ranges-v1 table; no dependency needed. |
-| `services::trace()` | Resolve the loader's trace-v1 table; no dependency needed. |
-| `services::near_memory()` | Resolve the loader's near-memory-v1 table; no dependency needed. |
-| `services::multiplayer()` | Resolve the loader's multiplayer-v1 table; no dependency needed. |
-| `services::original()` | Resolve the loader's original-v1 table; no dependency needed. |
-| `services::selection()` | Resolve the selection-v1 table from `defiance.selection`. |
-| `services::game_access()` | Resolve Core's game-access-v1 table; declare a direct `defiance.core` dependency. |
-| `services::relation()` | Resolve Core's relation-v1 table; declare a direct `defiance.core` dependency. |
-| `services::facets()` | Resolve Core's facets-v1 table; declare a direct `defiance.core` dependency. |
-| `services::selection_snapshot()` | Resolve Core's selection-snapshot-v1 table; declare a direct `defiance.core` dependency. |
-| `services::game_symbols()` | Resolve Core's game-symbols-v1 table; declare a direct `defiance.core` dependency. |
-| `services::game_symbol(name, abi, use_)` | Resolve one catalog name into a `GameSymbol` (module, rva, address, expected bytes, span, `known_build`); the error names the symbol and the refusal. `GameSymbol::entry_patch()` is the contract entry for an entry hook over its span. |
-| `services::members(game, entity)` | Copy the roster pointer array using Core's size/capacity protocol. Returns None on unavailability, malformed/changing data, or allocation failure; entities remain borrowed. |
+| Function | Purpose | C equivalent |
+|---|---|---|
+| `raw(api, plugin_id, key)` | Copy a configuration string into `Option<String>`. | `Api.config_get` |
+| `string`, `boolean`, `integer` | Typed configuration lookup returning `Result<_, ConfigError>`. Missing values are errors, not silently chosen defaults. | *Sugar* over `config_get`: the loader already validates manifest settings against their declared type, so a C plugin parses the string it gets with `strtol`/`strcmp`. |
+| `parse_bool`, `parse_integer` | Parse the corresponding textual forms without a host. | *Sugar*: the accepted forms are `true`/`false` and decimal `i64`, which `strcmp` and `strtoll` cover. |
+| `contract::build(api, patches)`, `contract::Patch` | Build and leak the `PatchContractV1` returned from the contract export. | *Sugar*: a C plugin fills a static `DefiancePatchContractV1` and entry array in `defiance_patch_contract_v1`; Rust needs the builder only to keep the storage alive. |
+| `crash_handshake!()` | Export `defiance_plugin_crash_v1` and install a Rust panic hook that reports through it. | The export itself: `defiance_plugin_crash_v1(DefianceCrashReportFnV1)` in `defiance.h`. |
+| `crash::install(report)` | The panic hook the macro installs. | *Sugar*: Rust's panic runtime is per DLL; a C plugin calls `report` from its own fatal-error path instead. |
+| `service_handshake!()` | Export the optional handshake once per DLL. | `defiance_plugin_services(const DefianceServiceApiV1 *)` |
+| `services::accept(ptr)` | Validate/cache the loader extension; normally called only by the macro. | The checks `defiance_plugin_services` does itself: `abi_version`, `size`. |
+| `services::available()` | Whether a valid handshake was received; does not mean a provider exists. | *Sugar*: a C plugin keeps the pointer it received. |
+| `services::register<T>(name, version, &'static T)` | Register a permanent table, using `size_of::<T>()`; returns an error code. Requires a C-compatible contract, despite the generic type. | `DefianceServiceApiV1.register_service` |
+| `services::query<T>(provider, name, version)` | Resolve a table with matching size/alignment. Caller must choose the correct C-compatible type. | `DefianceServiceApiV1.query_service`, then check `size` |
+| `services::crash_ranges()`, `trace()`, `trace_capture()`, `near_memory()`, `multiplayer()`, `original()`, `patch_owners()`, `session()`, `mission_events()`, `mission_feed()`, `selection()`, `move_preview()`, `patch()`, `build()`, `build_v2()`, `squad_panel_refresh()`, `squad_panel_feed()`, `ammo_menu()`, `game_access()`, `relation()`, `facets()`, `facets_v2()`, `selection_snapshot()`, `game_symbols()`, `sites()`, `sites_v2()`, `sites_v3()`, `sites_v4()` | Resolve one named table; each function's doc and the table's section below give its provider, name, version and the manifest dependency it needs (none for `defiance.loader`). | `query_service(provider, name, version, sizeof(table))` with the table's C type from `defiance.h` or `defiance_sites.h` |
+| `services::patch_owner(address, length)`, `PatchOwner` | The owner of the first loader-owned write over the range, with its name as a `String`; `None` when nothing overlaps or the service is absent. | *Sugar* over `DefiancePatchOwnersV1.owner_of`: the wrapper asks again with a larger buffer when the name is truncated. |
+| `services::game_symbol(name, abi, use_)` | Resolve one catalog name into a `GameSymbol` (module, rva, address, expected bytes, span, `known_build`); the error names the symbol and the refusal. `GameSymbol::entry_patch()` is the contract entry for an entry hook over its span. | *Sugar* over `DefianceGameSymbolsV1.resolve`: the wrapper turns the status into text and the result into a contract entry, which a C plugin writes from the same fields. |
+| `vtable::resolve(api, sites, module, class, index)`, `vtable::Slot` | Resolve slot `index` of an RTTI class's primary vtable: the slot's rva, the stock method it points at and the module's base. `Slot::expect_stock` checks the slot still holds the stock pointer, `Slot::redirect(api, detour)` writes the detour, and `Slot::patch()` is the slot's contract entry. Errors name the slot and the refusal. | *Sugar* over `primary_vtable`, `vtable_method`, `module_base` and an eight-byte `patch_bytes` whose expected bytes are the stock pointer. |
+| `vtable::redirect_all(api, redirects)` | Check every slot first and write none when any has changed, then redirect each. | *Sugar*: compare each slot with its stock pointer before the first `patch_bytes`. |
+| `class::cast::<T>(sites, object, class)`, `class::is_a(sites, object, class)` | The `class` subobject (mangled) of a live object, as `dynamic_cast` finds it, or a `CastError`: `NotA` (not that class, or no readable RTTI), `Ambiguous`, or `Refused(status)`. `is_a` is true only for a single match. | *Sugar* over `DefianceSitesV4.cast` |
+| `class::type_descriptor(sites, module, class)` | The rva of `class`'s type descriptor in `module`; the error names the class and the refusal. | *Sugar* over `DefianceSitesV4.type_descriptor` |
+| `services::members(game, entity)` | Copy the roster pointer array using Core's size/capacity protocol. Returns None on unavailability, malformed/changing data, or allocation failure; entities remain borrowed. | *Sugar* over `DefianceGameAccessV1.copy_members`: call it with a null buffer for the count, then again with a buffer of that size, and treat a changed count as unavailable. |
+| `services::recipients(game, squad)` | The squad's selectable members, as `Recipients`. | *Sugar* over `copy_members`, `selectable` and `read_member`, in that order. |
+| `msvc::MsvcString` | The game's `std::string` (32 bytes): `as_bytes` reads it in place, `inline` builds one of at most 15 bytes that owns no heap memory. | *Sugar*: no host call, the MSVC STL layout. |
+| `msvc::SharedPtr<T>`, `msvc::RefCount`, `retain`, `release`, `release_weak`, `lock`, `is_alive` | The game's `std::shared_ptr` and `std::weak_ptr` and their control block, with the STL's copy, destructor and `weak_ptr::lock` counting. | *Sugar*: no host call, the MSVC STL layout. |
+| `startup::Features`, `startup::Feature` | Record each feature's outcome (`Active`, `Off`, or `Refused(reason)`; from a `bool` setting or an installer's `Result`), then `log(api)` writes one info line: "label: active: a, b; off: c; refused: d (reason)". | *Sugar* over `log`: a C plugin formats the same line itself. |
+
+The `defiance_sites` re-export is the signature and RTTI scanner itself; its C
+counterpart is Core's sites table (v1; v2 adds function and call lookups, v3 export lookup, v4 type checks on live objects) (`defiance_sites.h`), which a C plugin
+queries instead of linking a scanner.
 
 `defiance_api::leak(Plugin)` is a convenience for allocating the permanent
 plugin descriptor; call it once from the entry point as the examples do.
+
+## C++ helpers
+
+`include/defiance.hpp` is a header-only C++17 layer over `defiance.h` and
+`defiance_sites.h`, in namespace `defiance`. Like the Rust SDK it adds no
+host capability: each helper calls the C tables above, and a plugin can mix it
+with direct calls. It needs no exceptions or RTTI (it builds with `/EHs-c-
+/GR-`) and no C++ library beyond `<cstddef>`, `<cstdint>` and MSVC's
+`<intrin.h>`.
+
+| Helper | Purpose | C equivalent |
+|---|---|---|
+| `compatible(api)` | Whether `api` is non-null, ABI 5 and `reserved == 0`. Check it first. | The same checks on `DefianceApi` |
+| `log(api, level, message)` | Log at a `DEFIANCE_LOG_*` level; does nothing when `api` or its `log` is null. | `DefianceApi.log` |
+| `Status`, `describe(status)` | The `DEFIANCE_SYMBOL_*` statuses as an `enum class`, and a short name for log lines. | `DEFIANCE_SYMBOL_*` |
+| `Result<T>` | A `Status` and, when it is `Status::Ok`, a value; tests true only when ok. | A status plus out-parameters |
+| `Feature`, `Features<N>` | The Rust `startup` line: `active`, `off` and `refused(name, reason)` record up to `N` features (default 16; more are dropped), `line(out, size)` formats it, truncating, and `log(api)` writes it at info. Names and reasons are borrowed. | *Sugar* over `DefianceApi.log` |
+| `DEFIANCE_SERVICE_HANDSHAKE()` | Define the optional handshake export, once per DLL at file scope. It validates the table and caches it for `services`. | `defiance_plugin_services` |
+| `services::accept(table)`, `services::available()` | What the macro calls, and whether a handshake was accepted. | The handshake's own checks |
+| `services::query<T>(provider, name, version)` | Resolve a table of at least `sizeof(T)` bytes, or null; null before the handshake. | `query_service(provider, name, version, sizeof(T))` |
+| `services::publish<T>(name, version, table)` | Register a process-lifetime table; returns `register_service`'s code, or 1 before the handshake. | `register_service(name, version, table, sizeof(T))` |
+| `Service<T>(provider, name, version)` | A move-only scoped handle that acquires a table on construction and drops it at scope exit. The loader never frees tables, so a pointer copied out of it stays valid. | `query_service` |
+| `Sites::acquire(module)` | Core's sites v1 bound to one module, such as `"logic.dll"`; tests false when the service is absent. Needs `defiance.core` in `depends`. | `query_service("defiance.core", "sites", 1, sizeof(DefianceSitesV1))` |
+| `find_any(alternatives)`, `find(pattern, offset)` | `Result<Found>` (`rva`, `index`) for signature alternatives, or `Result<size_t>` for one. | `DefianceSitesV1.find` |
+| `call_target(rva)`, `branch_target(rva)`, `rip_target(field, next)` | `Result<size_t>` targets. | `call_target`, `branch_target`, `rip_target` |
+| `expect_bytes(rva, bytes)` | `Status::Ok` when the code at `rva` starts with `bytes`. | `expect` |
+| `primary_vtable(class)`, `vtable_method(class, slot)` | `Result<Vtable>` (`rva`, `count`), and a slot's method rva. | `primary_vtable`, `vtable_method` |
+| `read_u32(rva)`, `read_u64(rva)`, `read(rva, out, len)` | Stock little-endian values, or raw stock bytes. | `read` |
+| `address(api, rva)` | The live address of an rva in the bound module, or null when it is not loaded. | `module_base(module) + rva` |
+| `resolve_slot(sites, api, class, slot)` | `Result<SlotRedirect>`: slot `slot` of `class`'s primary vtable, with the slot's rva, the stock method's rva, the module's base and the eight stock bytes. | `primary_vtable`, `vtable_method`, `module_base` |
+| `SlotRedirect::is_stock()`, `entry()`, `redirect(api, detour)` | Whether the slot still holds the stock pointer; the slot's `DefiancePatchContractEntryV1` for the contract (its bytes live in the `SlotRedirect`); and the write of `detour`, returning `patch_bytes`'s code. | A read of the slot, a contract entry, `patch_bytes` |
+| `first_modified(slots, count)` | The index of the first slot that no longer holds its stock pointer, or `count` when none has changed. Check it before redirecting several slots, so a changed one leaves the rest unwritten. | A read of each slot |
+| `SitesV2::acquire(module)` | Core's sites v2 bound to one module, with every `Sites` call above plus the three below. Core 0.9.0 dev builds may serve only v1, so fall back to `Sites::acquire` when it tests false. | `query_service("defiance.core", "sites", 2, sizeof(DefianceSitesV2))` |
+| `function_of(rva)` | `Result<Function>` (`begin`, `end`, `entry`): the function containing `rva`, from the module's unwind data. | `DefianceSitesV2.function_of` |
+| `calls(target, out)`, `calls(target, out, function)`, `calls_in(target, out, begin, end)`, `calls(target, out, capacity, begin, end)` | `Result<size_t>`: the rvas of direct calls to `target`, written into `out` up to its capacity. The count is the true total, so a larger count than the buffer means it was cut short. With no range it searches every executable section. `out` is a `size_t` array in the first three; the last takes a pointer (or `nullptr` with capacity 0, to count) or an array no shorter than `capacity`, and a pointer may leave out `end` or both bounds. An array followed by one or two bare numbers does not compile, since they could be a capacity or a range: name the range with `calls_in`. | `calls` |
+| `first_call(pattern, begin, end)`, `first_call(function, pattern)` | `Result<Call>` (`rva`, `target`): the first direct call in the range whose bytes start with `pattern`. | `first_call` |
+| `SitesV3::acquire(module)` | Core's sites v3 bound to one module, with every `SitesV2` call above plus `find_export`. Core 0.9.0 dev builds may serve only v1 or v2, so fall back when it tests false. | `query_service("defiance.core", "sites", 3, sizeof(DefianceSitesV3))` |
+| `find_export(name)` | `Result<size_t>`: the rva the module exports `name` as. | `DefianceSitesV3.find_export` |
+| `SitesV4::acquire(module)` | Core's sites v4 bound to one module, with every `SitesV3` call above plus the type checks below. Core 0.9.0 dev builds may serve only v1 to v3, so fall back when it tests false. | `query_service("defiance.core", "sites", 4, sizeof(DefianceSitesV4))` |
+| `type_descriptor(class)`, `cast<T>(object, class)`, `is_a(object, class)` | `Result<size_t>`: the rva of `class`'s type descriptor in the bound module; `Result<T *>`: the `class` subobject of a live object, which needs no module; and whether that cast succeeds. | `DefianceSitesV4.type_descriptor`, `cast` |
+| `msvc::String`, `msvc::SharedPtr<T>`, `msvc::RefCount` | The game's `std::string`, `std::shared_ptr` and `std::weak_ptr` layouts; `String::data()` reads a string in place and `assign_inline` fills one of at most 15 bytes. | *Sugar*: no host call, the MSVC STL layout. |
+| `msvc::retain`, `release`, `release_weak`, `lock`, `is_alive` | The STL's `shared_ptr` copy and destructor, `weak_ptr` destructor and `weak_ptr::lock`, on the game's control block. | *Sugar*: no host call, the MSVC STL layout. |
+
+Every `Sites`, `SitesV2`, `SitesV3` and `SitesV4` call returns `Status::Misuse` when its table is null, so a
+plugin can acquire once and check each result. As with the C table, refuse a
+site on anything but `Status::Ok`.
+
+```cpp
+#include "defiance.hpp"
+
+DEFIANCE_SERVICE_HANDSHAKE()
+
+int32_t init(const DefianceApi *api) {
+    if (!defiance::compatible(api)) {
+        return 1;
+    }
+    const auto sites = defiance::Sites::acquire("logic.dll");
+    const auto site = sites.find("48895c2410574883ec20");
+    if (!site) {
+        defiance::log(api, DEFIANCE_LOG_ERROR, defiance::describe(site.status));
+        return 1;
+    }
+    void *target = sites.address(api, site.value);
+    // hook target through api->hook_exact ...
+}
+```
 
 ## Loader service: crash ranges v1
 
@@ -209,10 +393,10 @@ blocks multiplayer; Core refuses the game's online connection while any does.
 
 The loader fails closed: a plugin that is not multiplayer-safe initializes after
 Core, and only once Core has reported the guard installed. Without Core, or on a
-build where Core cannot find the game's lobby connection, such plugins are
-blocked (`the multiplayer guard is not installed`). The loader's own shipped
-gameplay plugins cannot declare themselves safe; a manifest that tries is
-rejected.
+build where Core cannot find the game's lobby connection or its result is not
+the layout Core writes, such plugins are blocked (`the multiplayer guard is not
+installed`). The loader's own shipped gameplay plugins cannot declare
+themselves safe; a manifest that tries is rejected.
 
 - `blockers(buffer, capacity) -> usize` copies the blocking plugins' IDs,
   comma-separated and NUL-terminated, when `capacity` exceeds their length, and
@@ -314,7 +498,7 @@ unsafe extern "C" fn refreshed(panel: *mut core::ffi::c_void,
     let _ = panel;
 }
 // Inside init, after declaring the Core dependency in the manifest:
-let service = unsafe { defiance_feature_sdk::services::squad_panel_refresh() }
+let service = unsafe { defiance_plugin::services::squad_panel_refresh() }
     .ok_or("Core squad-panel-refresh v1 unavailable")?;
 let token = unsafe { (service.subscribe)(Some(refreshed), core::ptr::null_mut()) };
 if token == 0 { return Err("squad panel observer registration refused"); }
@@ -418,6 +602,39 @@ where you write: ownership refuses a write over another plugin's anyway.
 
 Callable from any thread. Writes a plugin makes without the loader are not
 undone.
+
+## Loader service: patch-owners v1
+
+Provider: `defiance.loader`. Name: `patch-owners`. Exact service version: `1`.
+Table: Rust `PatchOwnersV1`, C `DefiancePatchOwnersV1`. No manifest dependency
+is needed.
+
+Which plugin owns the hooks and byte patches over a range. Ask during `init`
+before requesting an entry, to take a call-site hook or another fallback when
+the entry is taken (see [Hook ownership and
+coexistence](#hook-ownership-and-coexistence)), or after a refusal, to name the
+owner in your own log.
+
+- `owner_of(address, length, out, name, name_capacity) -> i32` finds the first
+  loader-owned write overlapping `[address, address + length)`, published
+  writes before staged ones. It fills `out` (`DefiancePatchOwnerV1`: `start`,
+  `length`, `kind` as a `DEFIANCE_PATCH_KIND_*` value, `published` 1 for a live
+  write and 0 for one staged in the startup plan, and `name_len`, the owner
+  name's full length) and copies the owner's name into `name`, truncated to
+  `name_capacity - 1` bytes and zero-terminated. `name` may be null when
+  `name_capacity` is 0. Returns 0 when found; 1 when nothing overlaps; 2 for
+  zero length, null `out`, or null `name` with a nonzero capacity.
+
+Callable from any thread. The answer is a snapshot: the range may change hands
+when a plugin unloads or a later plugin stages. The startup plan resolves
+overlaps between staged plugins after every `init`, so an empty answer during
+`init` does not promise the range; a plugin staged later that loses still
+learns of it through `stop()`. Writes a plugin makes without the loader are
+not reported.
+
+Rust: `services::patch_owners()` resolves the table and
+`services::patch_owner(address, length)` returns a `PatchOwner` with the name
+as a `String`, or `None` when nothing overlaps.
 
 ## Game service: selection v1
 
@@ -528,6 +745,20 @@ game thread.
 
 Regroup is the first consumer.
 
+### Version 2
+
+Name `facets`, exact version `2`; table `FacetsV2` / `DefianceFacetsV2`:
+version 1's `squad_ai`, then `human_ai`. Core publishes it next to version 1
+when the loaded `logic.dll` also holds the human-AI accessor; when only that
+accessor is missing, Core logs a warning and still publishes version 1.
+
+| Callback | Contract |
+|---|---|
+| `squad_ai(entity)` | As in version 1. |
+| `human_ai(entity)` | The entity's `HumanAiFacet`, as the game's own human-AI accessor answers it: the AI facet when its type is `HumanAiFacet` or derives from it, else null (a squad, a vehicle). |
+
+Regroup uses version 2.
+
 ## Game service: Core selection snapshot v1
 
 Provider `defiance.core`, name `selection-snapshot`, exact version `1`; table
@@ -562,7 +793,9 @@ Provider `defiance.core`, name `game-symbols`, exact version `1`; table
 game function by catalog name, so plugins share one signature per function
 and a Core update fixes every consumer. Core resolves each name against the
 module's original image at init, so another feature's hook on the entry does
-not hide it, and logs a warning for each name it cannot resolve.
+not hide it, and logs a warning for each name it cannot resolve. A name the
+module exports is found by its export first and by signature only in a build
+that does not export it.
 
 The service only answers addresses. It installs nothing and owns nothing: a
 plugin that hooks or patches a symbol still goes through the loader's exclusive
@@ -576,7 +809,7 @@ returns `SYMBOL_OK`, or returns a status and leaves `out` untouched:
 | Status | Meaning |
 |---|---|
 | `SYMBOL_UNKNOWN_NAME` | The catalog has no such name. |
-| `SYMBOL_UNAVAILABLE` | The signature or the expected bytes are not in this build. |
+| `SYMBOL_UNAVAILABLE` | Neither the export nor the signature is in this build, or the expected bytes are not where they point. |
 | `SYMBOL_AMBIGUOUS` | The signature matches more than one place. |
 | `SYMBOL_ABI_MISMATCH` | `abi` is not the version the catalog publishes for the name. |
 | `SYMBOL_MISUSE` | The name does not allow `use_`, such as an entry hook of a function only meant to be called. |
@@ -592,20 +825,102 @@ and bytes match, with the flag clear and `build` null: a signature match on an
 unknown build is not proof of the ABI, so a consumer that calls or hooks the
 symbol decides for itself whether to proceed.
 
-Only these names are supported:
-
-| Name | Module | ABI | Uses | Span | Signature (ABI 1) |
-|---|---|---|---|---|---|
-| `ammo menu redraw` | `game.dll` | 1 | address, call, entry hook | 20 | `(menu, entity)`: redraws the vehicle ammunition menu for the entity. |
-| `widget move` | `game.dll` | 1 | address, call | 0 | `(widget, *const [i32; 2] delta)`: moves a widget by the delta. |
+[Game symbols](game-symbols.md) lists the supported names, generated from
+Core's catalog: each name's module, ABI, uses, span, prototype and stability
+tier. Stable names keep their ABI across Core releases; experimental ones may
+change, so check the status and degrade.
 
 The expanded ammo menu, vehicle special fire and ability groups are the
 first consumers.
 
-## Core services: patch v1 and build v1
+## Game service: Core sites v1 to v4
 
-Provider `defiance.core`; names `patch` and `build`; version `1`; tables
-`PatchV1` / `DefiancePatchV1` and `BuildV1` / `DefianceBuildV1`. Declare a
+Provider `defiance.core`, name `sites`, versions `1` to `4`; tables
+`SitesV1` / `DefianceSitesV1`, `SitesV2` / `DefianceSitesV2`, `SitesV3` /
+`DefianceSitesV3` and `SitesV4` / `DefianceSitesV4`, declared in
+`include/defiance_sites.h`. Requires Core 0.9.0; Core 0.9.0 dev builds may
+serve only the earlier versions, so a plugin that needs version 2, 3 or 4
+queries it and refuses or falls back when it is absent. It is the resolver
+Rust plugins get from the `defiance-sites` crate, for any language: find a
+site by byte signature, follow a call, branch or RIP-relative operand, check
+expected bytes, look up a class's primary vtable by RTTI name, and check the
+class of a live object. Use it for sites the [game symbols](#game-service-core-game-symbols-v1)
+catalog does not name.
+
+Every function takes a loaded module's name (`"game.dll"`,
+case-insensitive) and works in rvas; add `Api::module_base` for an address.
+It reads the module's stock code, so another feature's hook does not hide a
+signature, and it is thread-safe. Query it during init; the table stays valid
+for the process.
+
+| Function | Answers |
+|---|---|
+| `find(module, alternatives, count, out_rva, out_index)` | The one rva the signature alternatives find (`pattern` hex with `??` wildcards, plus the site's `offset` into a match), and which alternative found it. |
+| `call_target(module, rva, out)` | The target of the `e8 rel32` call at `rva`. |
+| `branch_target(module, rva, out)` | The target of the `e8` or `e9 rel32` at `rva`. |
+| `rip_target(module, field, next, out)` | What a RIP-relative operand points at, given its displacement's rva and the next instruction's rva. |
+| `expect(module, rva, bytes, len)` | Whether the code at `rva` starts with `bytes`. |
+| `primary_vtable(module, class, out_rva, out_count)` | The first method pointer's rva and the method count of the class's primary vtable; `class` is mangled, as `.?AVWidget@@`. |
+| `vtable_method(module, class, slot, out)` | The method rva in a slot of that vtable. |
+| `read(module, rva, out, len)` | `len` stock bytes at `rva`. |
+
+Version 2 holds version 1's eight functions, in the same order with the same
+meaning, and adds three. A range is `[begin, end)` in rvas; `0, 0` means every
+executable section, and `begin > end` or `end` past the module is
+`SYMBOL_INVALID`.
+
+| Function (v2) | Answers |
+|---|---|
+| `function_of(module, rva, out_begin, out_end, out_entry)` | The function around `rva`, from the unwind table (`.pdata`): the entry covering `rva` as `[begin, end)`, and the function's entry point. A function the compiler split has chained entries; `entry` follows the chain back to the part whose prologue runs first, so hook `entry` and walk `[begin, end)`. `out_entry` may be null. `SYMBOL_UNAVAILABLE` when no entry covers `rva` (a leaf function, or not code). |
+| `calls(module, target, begin, end, out_rvas, capacity, out_count)` | Every direct `e8` call to `target` starting in the range, ascending. It writes the first `capacity` rvas and always the true count, which may exceed `capacity`: call with `capacity` 0 (and a null `out_rvas`) for the count, then again with a buffer that size. `SYMBOL_OK` with a count of 0 when there are none. |
+| `first_call(module, begin, end, pattern, out_call, out_target)` | The first direct call in the range whose target's code starts with `pattern`: the call's rva and its target's. |
+
+`calls` and `first_call` scan bytes rather than disassemble, so an `e8` inside
+another instruction can match; check a hit (with `expect`, or by its
+function) before writing there.
+
+Version 3 holds version 2's eleven functions, in the same order with the
+same meaning, and adds one.
+
+| Function (v3) | Answers |
+|---|---|
+| `find_export(module, name, out_rva)` | The rva the module exports `name` as, from its export table: the exact name `GetProcAddress` takes, decorated for a C++ symbol (`??0Class@@QEAA@XZ`). An export survives any game build that keeps it, so it needs no signature. `SYMBOL_UNAVAILABLE` when the module does not export `name` or forwards it to another module. |
+
+Version 4 holds version 3's twelve functions, in the same order with the
+same meaning, and adds two type checks.
+
+| Function (v4) | Answers |
+|---|---|
+| `type_descriptor(module, class, out_rva)` | The rva of the type descriptor (the `type_info`) the module's RTTI names exactly `class` by, mangled as `.?AVWidget@@`. `SYMBOL_AMBIGUOUS` when the module holds more than one. |
+| `cast(object, class, out_object)` | The address of the `class` subobject of the live object at `object`, as `dynamic_cast` finds it: from the complete object locator before the object's vtable, through the class hierarchy's base list, following virtual bases. It names no module and works in addresses, not rvas. `SYMBOL_UNAVAILABLE` when the object is not a `class` or has no readable RTTI, `SYMBOL_AMBIGUOUS` when `class` is more than one of its bases, `SYMBOL_INVALID` for a null argument. |
+
+`cast` is Core's own walk of the MSVC x64 RTTI rather than a call to
+vcruntime's `__RTDynamicCast`, for four reasons. It checks every read is
+readable memory first, so a dangling or non-polymorphic pointer returns a
+status where `__RTDynamicCast` faults. It compares classes by mangled name,
+so a plugin names the class as text and needs no `type_info` from the
+game's module, and a class two modules both define matches in either. It
+reports an ambiguous base as `SYMBOL_AMBIGUOUS` rather than a null that
+reads like "not a". And it needs no C runtime, so a plugin in any language
+can call it. It does no access check, so a private base still matches. A
+check is not a lock: an object freed after `cast` returns still faults when
+it is read, so cast only objects the game keeps alive for the call.
+
+Each returns `SYMBOL_OK` and fills its outputs, or a status and leaves them
+untouched: `SYMBOL_UNKNOWN_NAME` when the module is not loaded,
+`SYMBOL_UNAVAILABLE` when nothing matches, `SYMBOL_AMBIGUOUS` when more than
+one place does, `SYMBOL_INVALID` for a null pointer, a pattern that does not
+parse or an rva outside the module. A plugin refuses the site on anything but
+`SYMBOL_OK`.
+
+Like game symbols, the service only answers addresses: hook and patch through
+the loader and declare the writes in the expected-write contract.
+
+## Core services: patch v1 and build v1, v2
+
+Provider `defiance.core`; names `patch` (version `1`) and `build` (versions
+`1` and `2`); tables `PatchV1` / `DefiancePatchV1`, `BuildV1` /
+`DefianceBuildV1` and `BuildV2` / `DefianceBuildV2`. Declare a
 dependency on Core and query both during init. They install *patch units*:
 assembly assembled with `tools/units.py`, one unit per module a plugin patches,
 resolved per game build by `tools/variant.py` into
@@ -613,7 +928,20 @@ resolved per game build by `tools/variant.py` into
 
 - `build.name()` names the build whose units apply: `reference` (the build the
   units are written for, or one Core finds them in by signature) or a layout
-  variant. Pick the units resolved for that build.
+  variant. Pick the units resolved for that build. It is null when Core
+  installs no build-specific units: `allow_unknown_build` is on (the default) and no
+  supported build's sites all match the game. `prepare` then refuses every
+  plugin's units and logs which; Core's other services stay available, so
+  a plugin should treat a refused `prepare` as its patched features being
+  off, not as Core being absent.
+- `build.unit_build(unit)` (v2) names the build whose units apply to the
+  plugin owning the unit named `unit`: Core's build, except on a pair
+  `allow_unknown_build` let through where a plugin's sites do not all match
+  Core's build but do match another supported build's, and that build's units
+  for the plugin are the same code (same blobs, descriptors alike but for
+  where their sites are). Pass the name of any one of the plugin's units. It
+  is null exactly when `name()` is; `name` in v2 is v1's. Prefer v2 and fall
+  back to v1's `name()` when Core predates it.
 - `patch.prepare(api, units, count)` checks the units against this build
   (finding their sites by signature where the build calls for it) and links
   each near its module. It writes nothing to the game and returns a handle for

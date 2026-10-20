@@ -10,6 +10,10 @@ name = "defiance-plugin-host-test"
 path = "src/main.rs"
 
 [[bin]]
+name = "defiance-plugin-host"
+path = "src/bin/defiance-plugin-host.rs"
+
+[[bin]]
 name = "service-host"
 path = "src/bin/service-host.rs"
 
@@ -21,6 +25,8 @@ path = "src/bin/patch-inventory.rs"
 defiance-api = { path = "../../crates/api" }
 defiance-core = { path = "../../crates/core" }
 defiance-loader = { path = "../../crates/loader", features = ["test-host"] }
+defiance-plugin = { path = "../../crates/plugin" }
+defiance-sites = { path = "../../crates/sites" }
 defiance-plugin-core = { path = "../../plugins/core", features = ["test-host"], optional = true }
 
 [features]

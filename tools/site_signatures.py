@@ -15,8 +15,14 @@ the alternatives together must still find exactly one place in every build.
         -> [("4883ec28e8????????...", 0), ...]     # (text, offset of the site)
 
     python tools/site_signatures.py logic gog-2026-09-14=0x12fd30 ...
+
+The command line runs `defiance-sig merge` (`tools/sig`, built by `cargo build
+--release`), which writes the same signatures and also makes and checks them
+outside the repo; it falls back to this module when the exe is not built. The
+functions here stay as the reference `tools/test_defiance_sig.py` checks the
+exe against.
 """
-import functools, re, sys
+import functools, pathlib, re, subprocess, sys
 
 import capstone
 
@@ -161,8 +167,14 @@ def rust(name, signatures):
     return f'sig("{name}", &[{items}])'
 
 
+EXE = pathlib.Path(__file__).resolve().parent.parent / "target/release/defiance-sig.exe"
+
+
 if __name__ == "__main__":
     dll, *pairs = sys.argv[1:]
     sites = {p.split("=")[0]: int(p.split("=")[1], 0) for p in pairs}
+    if EXE.is_file():
+        paths = [f"{getattr(builds.build(b).require(), dll)}={rva:#x}" for b, rva in sites.items()]
+        sys.exit(subprocess.run([str(EXE), "merge", *paths]).returncode)
     for text, at in find(dll, sites):
         print(f"{text}  at {at:#x}")

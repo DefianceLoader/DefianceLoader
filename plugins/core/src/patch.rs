@@ -10,7 +10,8 @@ use crate::{say, Runtime, RUNTIME};
 use core::ffi::{c_char, c_void, CStr};
 use defiance_api::{
     Api, NativeReplacementV1, PatchContractEntryV1, PatchContractV1, PatchUnitV1, PatchV1,
-    ABI_VERSION, LOG_DEBUG, LOG_ERROR, PATCH_KIND_BYTES, PATCH_KIND_CALL, PATCH_KIND_ENTRY,
+    ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_WARN, PATCH_KIND_BYTES, PATCH_KIND_CALL,
+    PATCH_KIND_ENTRY,
 };
 use defiance_core::apply::resolve_export;
 use defiance_core::unit::{Kind, Placed, Unit};
@@ -119,7 +120,12 @@ fn link(runtime: &Runtime, api: &Api, unit: &Unit, code: &[u8]) -> Result<Prepar
 /// Link `units` (descriptor, blob), reusing a unit already linked from the
 /// same content.
 pub(crate) fn prepare(api: &Api, units: &[(&str, &[u8])]) -> Result<Handle, String> {
-    let runtime = RUNTIME.get().ok_or("core runtime did not initialize")?;
+    let runtime = RUNTIME.get().ok_or_else(|| {
+        crate::NO_UNITS
+            .get()
+            .cloned()
+            .unwrap_or_else(|| "core runtime did not initialize".to_string())
+    })?;
     let mut linked = runtime.linked.lock().unwrap();
     let mut out: Vec<Arc<Prepared>> = Vec::new();
     for &(descriptor, code) in units {
@@ -314,6 +320,26 @@ pub(crate) fn install(
     0
 }
 
+/// The warning `service_prepare` logs instead of linking `units`, when Core
+/// installs no units for the reason `no_units` ([`crate::NO_UNITS`]); None
+/// when units apply.
+fn refusal(no_units: Option<&str>, units: &[(&str, &[u8])]) -> Option<String> {
+    let reason = no_units?;
+    let names: Vec<String> = units
+        .iter()
+        .map(|(descriptor, _)| {
+            Unit::parse(descriptor).map_or_else(
+                |_| "an unreadable unit".to_string(),
+                |unit| format!("{} ({})", unit.name, unit.plugin),
+            )
+        })
+        .collect();
+    Some(format!(
+        "patch refused for {}: {reason}; these units are not installed",
+        names.join(", ")
+    ))
+}
+
 fn host(api: *const Api) -> Option<&'static Api> {
     let api = unsafe { api.as_ref() }?;
     (api.abi_version == ABI_VERSION && api.reserved == 0).then_some(api)
@@ -351,6 +377,10 @@ unsafe extern "C" fn service_prepare(
             unsafe { core::slice::from_raw_parts(unit.code, unit.code_len) }
         };
         given.push((descriptor, code));
+    }
+    if let Some(warning) = refusal(crate::NO_UNITS.get().map(String::as_str), &given) {
+        say(api, LOG_WARN, &warning);
+        return core::ptr::null_mut();
     }
     match prepare(api, &given) {
         Ok(handle) => Box::into_raw(Box::new(handle)).cast(),
@@ -521,3 +551,23 @@ pub(crate) static API: PatchV1 = PatchV1 {
     install: service_install,
     contract: service_contract,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn units_are_refused_only_while_core_installs_none() {
+        let (_, _, descriptor, _) = crate::SIGNATURES[0];
+        let unit = Unit::parse(descriptor).unwrap();
+        let given: [(&str, &[u8]); 2] = [(descriptor, &[]), ("not a unit", &[])];
+        assert_eq!(refusal(None, &given), None);
+        let why = refusal(Some("no build matches"), &given).unwrap();
+        assert!(
+            why.contains(&format!("{} ({})", unit.name, unit.plugin)),
+            "{why}"
+        );
+        assert!(why.contains("an unreadable unit"), "{why}");
+        assert!(why.contains("no build matches"), "{why}");
+    }
+}

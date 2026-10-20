@@ -16,7 +16,7 @@ use defiance_api::{
     Api, PatchContractV1, ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN, PATCH_KIND_CALL,
     PATCH_KIND_ENTRY,
 };
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 use input::*;
 use large_squads::*;
 use parking::*;
@@ -38,7 +38,7 @@ type Predicate = unsafe extern "C" fn(usize) -> u8;
 static ADDRESSES: OnceLock<Vec<usize>> = OnceLock::new();
 static LOGGER: AtomicUsize = AtomicUsize::new(0);
 static SELECTION: OnceLock<&'static defiance_api::SelectionV1> = OnceLock::new();
-static FACETS: OnceLock<&'static defiance_api::FacetsV1> = OnceLock::new();
+static FACETS: OnceLock<&'static defiance_api::FacetsV2> = OnceLock::new();
 static LIMITS: OnceLock<crate::limits::Limits> = OnceLock::new();
 static MENU: OnceLock<&'static defiance_api::AmmoMenuV1> = OnceLock::new();
 
@@ -151,6 +151,11 @@ unsafe fn facets(e: usize) -> usize {
 unsafe fn squad_ai(e: usize) -> usize {
     (FACETS.get().unwrap().squad_ai)(e as *mut core::ffi::c_void) as usize
 }
+/// The entity's `HumanAiFacet` (a soldier's, or a subclass's), or 0 for a
+/// missing facet or another AI type.
+unsafe fn human_ai(e: usize) -> usize {
+    (FACETS.get().unwrap().human_ai)(e as *mut core::ffi::c_void) as usize
+}
 unsafe fn kind(e: usize, flag: u32) -> bool {
     std::mem::transmute::<usize, unsafe extern "C" fn(usize, u32) -> u8>(method(e, 0x98))(e, flag)
         != 0
@@ -240,6 +245,21 @@ unsafe fn modules(api: &Api) -> Result<(Image<'static>, Image<'static>), String>
     Ok((image(b"logic.dll\0")?, image(b"game.dll\0")?))
 }
 
+/// Resolves a name through Core's game-symbol catalog, refusing a symbol in
+/// another module than the one regroup reads it from.
+fn catalog(name: &core::ffi::CStr, use_: u32, module: &core::ffi::CStr) -> Result<usize, String> {
+    let symbol = unsafe { defiance_plugin::services::game_symbol(name, 1, use_) }?;
+    if symbol.module != module {
+        return Err(format!(
+            "{} resolves in {}, not {}",
+            name.to_string_lossy(),
+            symbol.module.to_string_lossy(),
+            module.to_string_lossy()
+        ));
+    }
+    Ok(symbol.rva)
+}
+
 pub unsafe fn patch_contract(api: *const Api) -> *const PatchContractV1 {
     let Some(api_ref) = (unsafe { api.as_ref() }) else {
         return core::ptr::null();
@@ -250,18 +270,17 @@ pub unsafe fn patch_contract(api: *const Api) -> *const PatchContractV1 {
     let Ok((logic, game)) = (unsafe { modules(api_ref) }) else {
         return core::ptr::null();
     };
-    let Ok(sites) = sites::sites(&logic, &game) else {
+    let Ok(sites) = sites::sites(&logic, &game, &catalog) else {
         return core::ptr::null();
     };
-    let patch = |module, image: &Image, rva: usize, kind, length: usize| {
-        defiance_feature_sdk::contract::Patch {
+    let patch =
+        |module, image: &Image, rva: usize, kind, length: usize| defiance_plugin::contract::Patch {
             module,
             rva,
             kind,
             before: image.image[rva..rva + length].to_vec(),
             after: None,
-        }
-    };
+        };
     let mut patches = Vec::with_capacity(10);
     for index in [
         sites::SPAWN_FALLBACK_CALL,
@@ -295,7 +314,7 @@ pub unsafe fn patch_contract(api: *const Api) -> *const PatchContractV1 {
             length,
         ));
     }
-    unsafe { defiance_feature_sdk::contract::build(api, patches) }
+    unsafe { defiance_plugin::contract::build(api, patches) }
 }
 
 pub unsafe extern "C" fn init(api: *const Api) -> i32 {
@@ -305,9 +324,9 @@ pub unsafe extern "C" fn init(api: *const Api) -> i32 {
     let api = &*api;
     LOGGER.store(api.log as usize, Ordering::Relaxed);
     let configured = (|| -> Result<crate::limits::Limits, String> {
-        let soldiers = defiance_feature_sdk::integer(api, "defiance.regroup", "max_soldiers")
+        let soldiers = defiance_plugin::integer(api, "defiance.regroup", "max_soldiers")
             .map_err(|e| e.to_string())?;
-        let weapons = defiance_feature_sdk::integer(api, "defiance.regroup", "max_weapon_types")
+        let weapons = defiance_plugin::integer(api, "defiance.regroup", "max_weapon_types")
             .map_err(|e| e.to_string())?;
         crate::limits::Limits::new(soldiers, weapons).map_err(str::to_owned)
     })();
@@ -318,7 +337,7 @@ pub unsafe extern "C" fn init(api: *const Api) -> i32 {
             return 1;
         }
     };
-    let Some(menu) = defiance_feature_sdk::services::ammo_menu() else {
+    let Some(menu) = defiance_plugin::services::ammo_menu() else {
         log(
             LOG_ERROR,
             "Core ammo-menu service v1 unavailable; update Core with regroup",
@@ -332,7 +351,7 @@ pub unsafe extern "C" fn init(api: *const Api) -> i32 {
         return 1;
     }
     log(LOG_INFO, &format!("limits: max_soldiers={}, max_weapon_types={} (0=automatic); effective ammo cap read from Core at each operation", configured.soldiers, configured.weapon_types));
-    let Some(selection) = defiance_feature_sdk::services::selection() else {
+    let Some(selection) = defiance_plugin::services::selection() else {
         log(
             LOG_ERROR,
             "selection service v1 unavailable; update the loader and selection plugin together",
@@ -342,10 +361,10 @@ pub unsafe extern "C" fn init(api: *const Api) -> i32 {
     if SELECTION.set(selection).is_err() {
         return 1;
     }
-    let Some(facets) = defiance_feature_sdk::services::facets() else {
+    let Some(facets) = defiance_plugin::services::facets_v2() else {
         log(
             LOG_ERROR,
-            "Core facets service v1 unavailable; update Core with regroup",
+            "Core facets service v2 unavailable; update Core with regroup",
         );
         return 1;
     };
@@ -357,7 +376,7 @@ pub unsafe extern "C" fn init(api: *const Api) -> i32 {
         return 1;
     }
     let resolved = modules(api).and_then(|(logic, game)| {
-        sites::sites(&logic, &game).map(|sites| (logic.base, game.base, sites))
+        sites::sites(&logic, &game, &catalog).map(|sites| (logic.base, game.base, sites))
     });
     let (base, game_base, sites) = match resolved {
         Ok(resolved) => resolved,

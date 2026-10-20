@@ -9,10 +9,7 @@
 //! game's ammo-menu redraw, which calls the same methods. Each signature must
 //! match exactly once, so a build where any of it moved or changed shape
 //! resolves to an error and the plugin installs nothing.
-use defiance_core::{
-    decode,
-    sites::{sig, Image, Signature},
-};
+use defiance_sites::{decode, sig, Image, Signature};
 
 const GUNNER: &str = ".?AVGunner@Leonardo@@";
 const GUN: &str = ".?AVGun@Leonardo@@";
@@ -50,14 +47,6 @@ const TARGET_EQUALS: Signature = sig(
     "target identity helper",
     &[("488954241048894c24085356574883ec20488bf2", 0)],
 );
-/// The owning target handle's release, the game's own destructor path.
-const RELEASE: Signature = sig(
-    "owning-target release helper",
-    &[(
-        "40534883ec20488bd9488b094885c974??488379100074??ff15????????90488b0b4885c974??834108ff75??488b01ff5010904883c4205bc3",
-        0,
-    )],
-);
 /// game.dll's attack-button availability check, after `mov rcx, [r14+0xe10]`;
 /// the builds differ in the vtable slot it calls.
 const UI: Signature = sig(
@@ -76,6 +65,9 @@ const UI: Signature = sig(
 /// Core's name for game.dll's ammo-menu redraw, which counts and fetches a
 /// vehicle's Gunners; [`sites`] reads their vtable offsets from its body.
 pub(crate) const REDRAW: &std::ffi::CStr = c"ammo menu redraw";
+/// Core's name for the owning target handle's release, the game's own
+/// destructor path.
+pub(crate) const RELEASE: &std::ffi::CStr = c"strong reference release";
 
 const SAVE_RBX_10: &[u8] = &[0x48, 0x89, 0x5c, 0x24, 0x10];
 const SAVE_RBX_18: &[u8] = &[0x48, 0x89, 0x5c, 0x24, 0x18];
@@ -112,7 +104,8 @@ struct GuardSpec {
     lands_on: &'static [u8],
 }
 
-/// The guarded reads, in [`crate::guard::detours`] order.
+/// The guarded reads, in `guard::detours` order from
+/// `plugins/vehicle-special-fire/src/guard.rs`.
 const GUARDS: [GuardSpec; 6] = [
     GuardSpec {
         signature: sig(
@@ -252,7 +245,7 @@ pub(crate) struct Sites {
     pub move_acquire: Site,
     pub candidate_query: Site,
     pub capable: Site,
-    /// The unchecked weapon-record reads, in [`crate::guard::detours`]
+    /// The unchecked weapon-record reads, in `guard::detours`
     /// order.
     pub gun_guards: [Guard; 6],
     /// In game.dll.
@@ -337,9 +330,14 @@ fn site(image: &Image, what: &str, rva: usize, before: &'static [u8]) -> Result<
     Ok(Site { rva, before })
 }
 
-/// The resolved sites, or why this build is not supported. `redraw` is the
-/// rva Core resolved for [`REDRAW`].
-pub(crate) fn sites(logic: &Image, game: &Image, redraw: usize) -> Result<Sites, String> {
+/// The resolved sites, or why this build is not supported. `redraw` and
+/// `release` are the rvas Core resolved for [`REDRAW`] and [`RELEASE`].
+pub(crate) fn sites(
+    logic: &Image,
+    game: &Image,
+    redraw: usize,
+    release: usize,
+) -> Result<Sites, String> {
     let gunner = logic.primary_vtable(GUNNER)?;
     let gun = logic.primary_vtable(GUN)?;
     let method = |class: &str, methods: &[usize], slot: usize| {
@@ -382,7 +380,7 @@ pub(crate) fn sites(logic: &Image, game: &Image, redraw: usize) -> Result<Sites,
         query: gunner_method(12)?,
         range: gun_method(60)?,
         target_equals: logic.find(&TARGET_EQUALS)?,
-        release: logic.find(&RELEASE)?,
+        release,
         gunner_count: field("gunner count", redraw + 0x14b, b"\xff\x90")?,
         gunner_get: field("gunner getter", redraw + 0x169, b"\x4c\x8b\x81")?,
     })
@@ -428,6 +426,10 @@ mod tests {
         ],
     ];
 
+    /// Core's "strong reference release" rva on the reference build; the
+    /// resolver passes it through.
+    const RELEASE_RVA: usize = 0x23ed0;
+
     /// Core's "ammo menu redraw" rva per build, in [`BUILDS`] order.
     const REDRAW_RVAS: [usize; 8] = [
         0x3ed10, 0x3ed10, 0x3eeb0, 0x3eeb0, 0x3eeb0, 0x3eeb0, 0x3efc0, 0x3efc0,
@@ -461,8 +463,13 @@ mod tests {
                 eprintln!("skipping {build}: no bin/{build} DLLs");
                 continue;
             };
-            let resolved = sites(&Image::mapped(&logic), &Image::mapped(&game), redraw)
-                .unwrap_or_else(|error| panic!("{build}: {error}"));
+            let resolved = sites(
+                &Image::mapped(&logic),
+                &Image::mapped(&game),
+                redraw,
+                RELEASE_RVA,
+            )
+            .unwrap_or_else(|error| panic!("{build}: {error}"));
             assert_eq!(table(&resolved), expected, "{build}");
         }
     }
@@ -476,7 +483,7 @@ mod tests {
             return;
         };
         let game = Image::mapped(&game);
-        let resolved = sites(&Image::mapped(&logic), &game, REDRAW_RVAS[0]).unwrap();
+        let resolved = sites(&Image::mapped(&logic), &game, REDRAW_RVAS[0], RELEASE_RVA).unwrap();
         // A hooked Gunner method's prologue, then a byte inside a signature.
         for at in [resolved.tick.rva + 1, resolved.capable.rva + 0x18] {
             let mut changed = logic.image.clone();
@@ -485,7 +492,10 @@ mod tests {
                 image: &changed,
                 base: logic.base,
             };
-            assert!(sites(&image, &game, REDRAW_RVAS[0]).is_err(), "{at:#x}");
+            assert!(
+                sites(&image, &game, REDRAW_RVAS[0], RELEASE_RVA).is_err(),
+                "{at:#x}"
+            );
         }
     }
 
@@ -567,8 +577,13 @@ mod tests {
                 eprintln!("skipping {build}: no bin/{build} DLLs");
                 continue;
             };
-            let resolved = sites(&Image::mapped(&logic), &Image::mapped(&game), redraw)
-                .unwrap_or_else(|error| panic!("{build}: {error}"));
+            let resolved = sites(
+                &Image::mapped(&logic),
+                &Image::mapped(&game),
+                redraw,
+                RELEASE_RVA,
+            )
+            .unwrap_or_else(|error| panic!("{build}: {error}"));
             let guarded = resolved
                 .gun_guards
                 .map(|guard| (guard.site.rva, guard.skip));
@@ -595,7 +610,10 @@ mod tests {
                 image: &changed,
                 base: logic.base,
             };
-            assert!(sites(&image, &game, REDRAW_RVAS[0]).is_err(), "{at:#x}");
+            assert!(
+                sites(&image, &game, REDRAW_RVAS[0], RELEASE_RVA).is_err(),
+                "{at:#x}"
+            );
         }
     }
 
@@ -605,6 +623,6 @@ mod tests {
             image: &[],
             base: 0x180000000,
         };
-        assert!(sites(&empty, &empty, 0).is_err());
+        assert!(sites(&empty, &empty, 0, 0).is_err());
     }
 }

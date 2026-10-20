@@ -81,7 +81,7 @@ class Fixture(unittest.TestCase):
             present, absent = patch_inventory.module_files(types.SimpleNamespace(folder=folder))
 
         self.assertEqual(present, ("logic.dll", "game.dll", "galileo.dll"))
-        self.assertEqual(absent, ("world2.dll",))
+        self.assertEqual(absent, ("world2.dll", "platform.dll"))
 
     def test_writes_in_a_module_the_build_lacks_are_not_compared(self):
         recorded = {"plugins": {"a": {"state": "Active", "spans": [["game", 16, 5, "function"],
@@ -90,6 +90,11 @@ class Fixture(unittest.TestCase):
         self.assertEqual(patch_inventory.differences(recorded, record, ["world2"]), [])
         self.assertEqual(patch_inventory.differences(recorded, record),
                          ["a: no longer writes ['world2', 32, 5, 'function']"])
+
+    def test_private_plugins_are_left_out_of_the_fixture(self):
+        record = {"build": "b", "plugins": {"defiance.kept": {}, "defiance.secret-thing": {}}}
+        self.assertEqual(patch_inventory.published(record, ["secret_thing"]),
+                         {"build": "b", "plugins": {"defiance.kept": {}}})
 
 
 if __name__ == "__main__":

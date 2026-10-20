@@ -169,18 +169,67 @@ fn describe(process: Handle, pointers: u64, output: &mut std::fs::File, session:
             output,
             "raw stack words at RSP (NOT an unwound call stack):"
         );
-        for (index, bytes) in stack.chunks_exact(8).enumerate() {
+        for (index, bytes) in stack.as_chunks::<8>().0.iter().enumerate() {
             let _ = writeln!(
                 output,
                 "{:#x}: {:#018x}",
                 rsp + index as u64 * 8,
-                u64::from_le_bytes(bytes.try_into().unwrap())
+                u64::from_le_bytes(*bytes)
             );
         }
     }
 }
+#[link(name = "user32")]
+extern "system" {
+    fn MessageBoxW(window: Handle, text: *const u16, caption: *const u16, kind: u32) -> i32;
+}
+/// The notice shown in place of the game's own crash reporter, which the loader
+/// turns off. `reports` is the run's report stem, or the report folder.
+fn notice(reports: &std::path::Path) {
+    let crash = reports.with_extension("crash.txt");
+    let folder = if crash.is_file() {
+        reports.parent().unwrap_or(reports)
+    } else {
+        reports
+    };
+    let text = format!(
+        "The game crashed while running with DefianceLoader mods.\n\n\
+         The loader changes the game's code in memory, so crashes are expected \
+         and are most likely caused by a mod, not by the game itself. The game's \
+         own crash reporter is turned off for that reason: please do not report \
+         this crash to the game's developers.\n\n\
+         To report it, contact the mod's author and include the crash files in:\n{}\n\n\
+         Open that folder now?",
+        folder.display()
+    );
+    let wide = |text: &str| -> Vec<u16> { text.encode_utf16().chain(Some(0)).collect() };
+    // MB_YESNO | MB_ICONWARNING | MB_SETFOREGROUND | MB_TOPMOST
+    let answer = unsafe {
+        MessageBoxW(
+            core::ptr::null_mut(),
+            wide(&text).as_ptr(),
+            wide("Defiance mod loader: game crashed").as_ptr(),
+            0x4 | 0x30 | 0x10000 | 0x40000,
+        )
+    };
+    if answer == 6 {
+        // IDYES
+        let mut explorer = std::process::Command::new("explorer.exe");
+        if crash.is_file() {
+            use std::os::windows::process::CommandExt;
+            explorer.raw_arg(format!("/select,\"{}\"", crash.display()));
+        } else {
+            explorer.arg(folder);
+        }
+        let _ = explorer.spawn();
+    }
+}
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args_os().collect();
+    if args.len() == 3 && args[1] == "--notice" {
+        notice(std::path::Path::new(&args[2]));
+        return Ok(());
+    }
     if args.len() != 4 {
         return Err("expected PID, output stem, completion event".into());
     }

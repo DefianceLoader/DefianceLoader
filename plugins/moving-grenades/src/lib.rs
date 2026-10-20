@@ -1,8 +1,8 @@
 //! Resume the native movement request only after a hand grenade is confirmed.
 use core::cell::Cell;
-use core::ffi::{c_char, c_void};
+use core::ffi::{c_char, c_void, CStr};
 use defiance_api::{Api, Plugin, ABI_VERSION, LOG_DEBUG, LOG_ERROR, LOG_INFO, LOG_WARN};
-use defiance_core::sites::Image;
+use defiance_sites::Image;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex, OnceLock};
@@ -55,6 +55,14 @@ thread_local! { static SELECTING: Cell<SelectionTrace> = const { Cell::new(Selec
 #[link(name = "kernel32")]
 extern "system" {
     fn GetTickCount64() -> u64;
+    fn GetCurrentProcess() -> *mut c_void;
+    fn ReadProcessMemory(
+        process: *mut c_void,
+        address: *const c_void,
+        buffer: *mut c_void,
+        length: usize,
+        read: *mut usize,
+    ) -> i32;
     fn VirtualQuery(
         address: *const c_void,
         info: *mut MemoryBasicInformation,
@@ -173,8 +181,33 @@ struct Gunner {
     grenade: bool,
 }
 
+/// Reads game memory at `p + offset`, or `None` when it is unreadable.
+///
+/// Objects reached from a hook can be freed or stale, so every read of game
+/// memory goes through `ReadProcessMemory`: it fails without raising an
+/// exception, which the loader's crash capture would otherwise record against
+/// this DLL ("Read game memory safely" in `docs/plugin-authoring.md`).
+unsafe fn try_read<T: Copy>(p: *const u8, offset: usize) -> Option<T> {
+    if p.is_null() {
+        return None;
+    }
+    let length = core::mem::size_of::<T>();
+    let mut value = core::mem::MaybeUninit::<T>::uninit();
+    let mut read = 0;
+    let ok = ReadProcessMemory(
+        GetCurrentProcess(),
+        (p as usize).checked_add(offset)? as *const c_void,
+        value.as_mut_ptr().cast(),
+        length,
+        &mut read,
+    );
+    (ok != 0 && read == length).then(|| value.assume_init())
+}
+/// As [`try_read`], with all-zero bytes when the memory is unreadable. `T` is
+/// a plain integer, float or raw pointer, for which zero is valid and reads as
+/// "absent" (a null pointer, a zero count or flag).
 unsafe fn read<T: Copy>(p: *const u8, offset: usize) -> T {
-    p.add(offset).cast::<T>().read_unaligned()
+    try_read(p, offset).unwrap_or_else(|| core::mem::MaybeUninit::<T>::zeroed().assume_init())
 }
 unsafe fn write<T>(p: *mut u8, offset: usize, value: T) {
     p.add(offset).cast::<T>().write_unaligned(value);
@@ -212,6 +245,9 @@ unsafe fn method(p: *const u8, slot: usize) -> usize {
         read(table, slot)
     }
 }
+/// Whether `p` is committed executable memory, checked before calling a
+/// method read from a vtable. Image code is never freed, so this guards the
+/// call only; reads of game memory go through [`read`].
 unsafe fn executable(p: usize) -> bool {
     if p == 0 {
         return false;
@@ -1507,11 +1543,14 @@ unsafe extern "C" fn grenade_heading(
     let get_target: unsafe extern "C" fn(*mut u8) -> *const f32 =
         core::mem::transmute(target_getter);
     let target = get_target(g.target);
-    if position.is_null() || target.is_null() {
+    let (Some(actor), Some(aim)) = (
+        try_read::<[f32; 2]>(position.cast(), 0),
+        try_read::<[f32; 2]>(target.cast(), 0),
+    ) else {
         return 0;
-    }
-    let x = target.read_unaligned() - position.read_unaligned();
-    let y = target.add(1).read_unaligned() - position.add(1).read_unaligned();
+    };
+    let x = aim[0] - actor[0];
+    let y = aim[1] - actor[1];
     let length2 = x * x + y * y;
     if !x.is_finite() || !y.is_finite() || !length2.is_finite() || length2 <= f32::EPSILON {
         return 0;
@@ -1527,8 +1566,7 @@ unsafe extern "C" fn grenade_heading(
         log(LOG_DEBUG, &format!(
             "moving grenade facing redirected: chassis={chassis:p} caller={:#x} action={:#x} target_behind={} bearing=({:.3},{:.3}) actor=({:.3},{:.3}) target=({:.3},{:.3})",
             caller - BASE.load(Ordering::Acquire), read::<i32>(animation, 0x6c), behind,
-            x * scale, y * scale, position.read_unaligned(), position.add(1).read_unaligned(),
-            target.read_unaligned(), target.add(1).read_unaligned(),
+            x * scale, y * scale, actor[0], actor[1], aim[0], aim[1],
         ));
     }
     1
@@ -1801,6 +1839,20 @@ unsafe extern "C" fn queue(animation: *mut u8, action: i32) {
     }
     callback(animation, action);
 }
+/// Resolves `name` in Core's game-symbol catalog for `use_`, as a logic.dll
+/// rva.
+fn catalog(name: &CStr, use_: u32) -> Result<usize, String> {
+    let symbol = unsafe { defiance_plugin::services::game_symbol(name, 1, use_) }?;
+    if symbol.module != c"logic.dll" {
+        return Err(format!(
+            "{} resolves in {}, not logic.dll",
+            name.to_string_lossy(),
+            symbol.module.to_string_lossy()
+        ));
+    }
+    Ok(symbol.rva)
+}
+
 enum InstallError {
     /// A site did not resolve: this build is not one the plugin supports.
     UnsupportedBuild(String),
@@ -1814,8 +1866,8 @@ unsafe fn install(api: &Api) -> Result<(), InstallError> {
     let size = (api.module_size)(base);
     let base = base.cast::<u8>();
     // Every site resolves and matches before the first hook.
-    let resolved =
-        sites::sites(&Image::loaded(base, size)).map_err(InstallError::UnsupportedBuild)?;
+    let resolved = sites::sites(&Image::loaded(base, size), &catalog)
+        .map_err(InstallError::UnsupportedBuild)?;
     let sites = SITES.get_or_init(|| resolved);
     if *sites != resolved {
         return Err(InstallError::Failed(
@@ -1896,32 +1948,33 @@ pub extern "C" fn defiance_plugin() -> *const Plugin {
         stop: None,
     })
 }
-defiance_feature_sdk::crash_handshake!();
+defiance_plugin::crash_handshake!();
+defiance_plugin::service_handshake!();
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn every_hook_entry_is_copyable() {
         for entry in super::sites::HOOK_ENTRIES {
-            let span = defiance_core::decode::displaced(entry, 5).unwrap();
-            defiance_core::decode::validate_copy(&entry[..span]).unwrap();
+            let span = defiance_sites::decode::displaced(entry, 5).unwrap();
+            defiance_sites::decode::validate_copy(&entry[..span]).unwrap();
         }
     }
     #[test]
     fn cancellation_body_is_copyable_by_the_actual_loader_decoder() {
         let body = super::sites::HOOK_ENTRIES[12];
-        let short = defiance_core::decode::displaced(body, 5).unwrap();
+        let short = defiance_sites::decode::displaced(body, 5).unwrap();
         assert_eq!(short, 5);
-        defiance_core::decode::validate_copy(&body[..short]).unwrap();
-        let long = defiance_core::decode::displaced(body, 14).unwrap();
+        defiance_sites::decode::validate_copy(&body[..short]).unwrap();
+        let long = defiance_sites::decode::displaced(body, 14).unwrap();
         assert_eq!(long, 16);
-        defiance_core::decode::validate_copy(&body[..long]).unwrap();
+        defiance_sites::decode::validate_copy(&body[..long]).unwrap();
     }
 
     #[test]
     fn rejected_cancellation_entry_reproduces_live_relocation_failure() {
         let entry = &[0x85, 0xd2, 0x0f, 0x88, 0x9a, 0, 0, 0];
-        assert!(defiance_core::decode::validate_copy(entry)
+        assert!(defiance_sites::decode::validate_copy(entry)
             .unwrap_err()
             .contains("requires relocation"));
     }

@@ -378,6 +378,85 @@ impl Unit {
         self.cells.iter().find(|cell| cell.name == name)
     }
 
+    /// Whether `self` and `other`, the same unit resolved for two builds,
+    /// differ only where [`Unit::relocate`] re-derives from the image: write
+    /// and native rvas, the bytes a write replaces or an anchor holds, stock
+    /// targets, fixup targets, edit rel32s, site patterns and starts, and the
+    /// build hashes. Everything the unit itself puts in the module (its
+    /// writes' kinds, entries, tails and edit bytes, its cells, which fixup
+    /// slots it has) is the same, so with the same blob either relocates to
+    /// the same patch. The blob is compared by the caller.
+    pub fn equivalent(&self, other: &Unit) -> bool {
+        // An edit's bytes with each rel32 that relocation re-aims zeroed.
+        let edits = |unit: &Unit| -> Vec<Vec<u8>> {
+            unit.writes
+                .iter()
+                .map(|write| {
+                    let mut after = write.after.clone();
+                    for fixup in &unit.fixups {
+                        if let Fixup::Edit { rva, offset, .. } = *fixup {
+                            if rva == write.rva && write.kind == Kind::Edit {
+                                if let Some(rel) = after.get_mut(offset..offset + 4) {
+                                    rel.fill(0);
+                                }
+                            }
+                        }
+                    }
+                    after
+                })
+                .collect()
+        };
+        // A fixup with its build-specific addresses dropped; an edit's names
+        // its write by index.
+        let fixup = |unit: &Unit, fixup: &Fixup| -> String {
+            match fixup {
+                Fixup::Abs64 { offset, .. } => format!("abs64 {offset}"),
+                Fixup::Rel32 { offset, .. } => format!("rel32 {offset}"),
+                Fixup::Delta { offset, .. } => format!("delta {offset}"),
+                Fixup::Export { offset, dll, name } => format!("export {offset} {dll} {name}"),
+                Fixup::Cell { offset, end, cell } => format!("cell {offset} {end} {cell}"),
+                Fixup::Edit { rva, offset, .. } => {
+                    let write = unit.writes.iter().position(|w| w.rva == *rva);
+                    format!("edit {write:?} {offset}")
+                }
+            }
+        };
+        let fixups =
+            |unit: &Unit| -> Vec<String> { unit.fixups.iter().map(|f| fixup(unit, f)).collect() };
+        let writes = |unit: &Unit| -> Vec<(Kind, usize, String, Vec<u8>, usize, bool)> {
+            unit.writes
+                .iter()
+                .map(|w| {
+                    let (label, tail) = (w.label.clone(), w.tail.clone());
+                    (w.kind, w.entry, label, tail, w.before.len(), w.stock != 0)
+                })
+                .collect()
+        };
+        let cells = |unit: &Unit| -> Vec<(String, usize, usize)> {
+            unit.cells
+                .iter()
+                .map(|c| (c.name.clone(), c.offset, c.bytes))
+                .collect()
+        };
+        let natives =
+            |unit: &Unit| -> Vec<String> { unit.natives.iter().map(|n| n.name.clone()).collect() };
+        let anchors =
+            |unit: &Unit| -> Vec<usize> { unit.anchors.iter().map(|a| a.bytes.len()).collect() };
+        let sites =
+            |unit: &Unit| -> Vec<String> { unit.sites.iter().map(|s| s.name.clone()).collect() };
+        self.name == other.name
+            && self.plugin == other.plugin
+            && self.module == other.module
+            && self.unit_bytes == other.unit_bytes
+            && writes(self) == writes(other)
+            && edits(self) == edits(other)
+            && fixups(self) == fixups(other)
+            && cells(self) == cells(other)
+            && natives(self) == natives(other)
+            && anchors(self) == anchors(other)
+            && sites(self) == sites(other)
+    }
+
     /// This unit for the build whose image is `image` and whose file hashes to
     /// `sha`: every address moved with the site whose signature holds it, and
     /// what each write replaces read from this build.
@@ -610,5 +689,54 @@ mod tests {
             r#""offset": 28, "target": 69"#,
         );
         assert!(Unit::parse(&outside).is_err());
+    }
+
+    /// A unit resolved for another build, its sites and what they hold moved,
+    /// is equivalent; one that puts something else in the module is not.
+    #[test]
+    fn units_differing_only_in_what_relocation_rederives_are_equivalent() {
+        let unit = Unit::parse(UNIT).unwrap();
+        let moved = Unit::parse(
+            &UNIT
+                .replace(
+                    r#""rva": 16, "before": "e8eb000000""#,
+                    r#""rva": 48, "before": "e8cb000000""#,
+                )
+                .replace(
+                    r#""rva": 64, "before": "48895c2408""#,
+                    r#""rva": 96, "before": "4889742410""#,
+                )
+                .replace(
+                    r#""rva": 80, "before": "e800000000", "after": "e810000000""#,
+                    r#""rva": 112, "before": "e8ffffffff", "after": "e820000000""#,
+                )
+                .replace(r#""target": 256"#, r#""target": 288"#)
+                .replace(
+                    r#""rva": 80, "offset": 1, "target": 101"#,
+                    r#""rva": 112, "offset": 1, "target": 133"#,
+                )
+                .replace(
+                    r#""name": "back", "rva": 64"#,
+                    r#""name": "back", "rva": 96"#,
+                )
+                .replace(r#""source_sha256": "aa""#, r#""source_sha256": "dd""#),
+        )
+        .unwrap();
+        assert!(unit.equivalent(&moved));
+        assert!(moved.equivalent(&unit));
+        let different = [
+            UNIT.replace(r#""entry": 20"#, r#""entry": 24"#),
+            UNIT.replace(r#""after": "e810000000""#, r#""after": "e910000000""#),
+            UNIT.replace(
+                r#""offset": 22, "target": 69"#,
+                r#""offset": 21, "target": 69"#,
+            ),
+            UNIT.replace(r#""bytes": 16}"#, r#""bytes": 8}"#),
+            UNIT.replace(r#""plugin": "test""#, r#""plugin": "other""#),
+        ];
+        for text in &different {
+            let other = Unit::parse(text).unwrap();
+            assert!(!unit.equivalent(&other), "{text}");
+        }
     }
 }

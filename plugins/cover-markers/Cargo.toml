@@ -1,6 +1,6 @@
 [package]
 name = "defiance-plugin-cover-markers"
-version = "0.3.0"
+version = "0.3.1"
 license = "MPL-2.0"
 edition = "2021"
 
@@ -15,8 +15,8 @@ diagnostics = []
 
 [dependencies]
 defiance-api = { path = "../../crates/api" }
-defiance-core = { path = "../../crates/core" }
-defiance-feature-sdk = { path = "../../crates/feature-sdk" }
+defiance-plugin = { path = "../../crates/plugin" }
+defiance-sites = { path = "../../crates/sites" }
 
 # Tests build with this profile. The site tests scan every build's game DLLs,
 # which unoptimized takes about a minute per workspace; optimized, a few seconds.

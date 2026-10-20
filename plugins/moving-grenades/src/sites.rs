@@ -9,7 +9,16 @@
 //! bytes the hooks relocate or the plugin relies on. Each must resolve to
 //! exactly one place, so a build where any site moved or changed shape resolves
 //! to an error and the plugin hooks nothing.
-use defiance_core::sites::{sig, Image, Signature};
+//!
+//! Functions that Core's game-symbol catalog names come from the catalog
+//! instead, so a signature fix there reaches this plugin without a rebuild.
+use core::ffi::CStr;
+
+use defiance_api::{SYMBOL_USE_CALL, SYMBOL_USE_ENTRY_HOOK};
+use defiance_sites::{sig, Image, Signature};
+
+/// Resolves a logic.dll catalog name for a `SYMBOL_USE_*` use, as an rva.
+pub(crate) type Catalog<'a> = &'a dyn Fn(&CStr, u32) -> Result<usize, String>;
 
 /// The logic.dll sites, as rvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,48 +129,12 @@ impl Sites {
     }
 }
 
-const COPY_REF: Signature = sig(
-    "strong reference copy",
-    &[(
-        "40534883ec20488bd9488b0a48890b4885c974148b51088d420189410885d27507488b01ff500890488b03",
-        0x0,
-    )],
-);
-const RELEASE_REF: Signature = sig(
-    "junction release",
-    &[("40534883ec20488bd9488b094885c9740e48837910007407", 0x0)],
-);
-const BIND_JUNCTION: Signature = sig(
-    "junction bind",
-    &[(
-        "48895c24104889742418574883ec20488bc2488bf133c9894c2430",
-        0x0,
-    )],
-);
 const ATTACK_MOVE_ORDER_FACTORY: Signature = sig(
     "attack-move order factory",
     &[(
         "48895c24104c8944241848894c24085556574883ec30498bf8488bea488bf1488bd1b938000000",
         0x0,
     )],
-);
-const MOVE_ORDER_FACTORY: Signature = sig(
-    "move order factory",
-    &[(
-        "48895c241048896c2418488974242048894c2408574883ec500f29742440",
-        0x0,
-    )],
-);
-const AI_UPDATE: Signature = sig(
-    "AI facet update",
-    &[(
-        "48895c241048896c2420565741564883ec500f297424400f297c2430",
-        0x0,
-    )],
-);
-const QUEUE: Signature = sig(
-    "animation action queue",
-    &[("48895c2408574883ec2048837928008bfa488bd90f85????????", 0x0)],
 );
 const STEER: Signature = sig(
     "chassis steering helper",
@@ -245,7 +218,9 @@ pub(crate) const HOOK_ENTRIES: [&[u8]; 16] = [
 const CANCEL_BOUNDS: &[u8] = b"\x85\xd2\x0f\x88\x9a\x00\x00\x00\x4c\x8b\x81\x88\x02\x00\x00\x41\x3b\x50\x04\x0f\x8d\x89\x00\x00\x00";
 
 /// The sites, or why this build is not supported.
-pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
+pub(crate) fn sites(image: &Image, catalog: Catalog) -> Result<Sites, String> {
+    let callee = |name: &CStr| catalog(name, SYMBOL_USE_CALL);
+    let hooked = |name: &CStr| catalog(name, SYMBOL_USE_ENTRY_HOOK);
     let primary = |class: &str| image.primary_vtable(class).map(|vtable| vtable.methods_at);
     let steer = image.find(&STEER)?;
     let steer_return = |signature: &Signature| -> Result<usize, String> {
@@ -262,7 +237,7 @@ pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
         stop: image.method(CHASSIS, 22)?,
         turn_point: image.method(CHASSIS, 31)?,
         turn_direction: image.method(CHASSIS, 30)?,
-        queue: image.find(&QUEUE)?,
+        queue: hooked(c"animation action queue")?,
         order: image.method(HUMAN_MOVE_STATE, 16)?,
         order_attack_move: image.method(ATTACK_WITH_MOVE_STATE, 16)?,
         select: image.find(&SELECT)?,
@@ -274,12 +249,12 @@ pub(crate) fn sites(image: &Image) -> Result<Sites, String> {
         cancel_trace: image.find(&CANCEL_TRACE)?,
         submit: image.method(AI, 12)?,
         stop_order_init: image.method(STOP_ORDER, 6)?,
-        ai_update: image.find(&AI_UPDATE)?,
-        copy_ref: image.find(&COPY_REF)?,
-        release_ref: image.find(&RELEASE_REF)?,
-        bind_junction: image.find(&BIND_JUNCTION)?,
+        ai_update: hooked(c"ai facet update")?,
+        copy_ref: callee(c"strong reference copy")?,
+        release_ref: callee(c"strong reference release")?,
+        bind_junction: callee(c"junction bind")?,
         attack_move_order_factory: image.find(&ATTACK_MOVE_ORDER_FACTORY)?,
-        move_order_factory: image.find(&MOVE_ORDER_FACTORY)?,
+        move_order_factory: callee(c"move order factory")?,
         set_flags: image.method(MOVE_ORDER, 13)?,
         flare_target_slot: image.method(FLARE_TARGET, 5)?,
         target_getter: image.find(&TARGET_GETTER)?,
@@ -694,6 +669,33 @@ mod tests {
         ),
     ];
 
+    /// Stands in for Core's catalog on `build`: answers each catalog name with
+    /// the rva [`TABLE`] holds. Other names, and every name on a build outside
+    /// [`TABLE`], answer 0, so a refusal there comes from the plugin's own
+    /// signatures and byte checks.
+    fn table_catalog(build: &str) -> impl Fn(&CStr, u32) -> Result<usize, String> {
+        let table = TABLE
+            .iter()
+            .find(|(b, _)| *b == build)
+            .map(|(_, sites)| *sites);
+        move |name, _| {
+            let Some(t) = table else { return Ok(0) };
+            Ok(match name.to_bytes() {
+                b"strong reference copy" => t.copy_ref,
+                b"strong reference release" => t.release_ref,
+                b"junction bind" => t.bind_junction,
+                b"move order factory" => t.move_order_factory,
+                b"ai facet update" => t.ai_update,
+                b"animation action queue" => t.queue,
+                _ => 0,
+            })
+        }
+    }
+
+    fn resolve(build: &str, image: &Image) -> Result<Sites, String> {
+        sites(image, &table_catalog(build))
+    }
+
     #[test]
     fn sites_resolve_where_the_build_table_had_them() {
         for (build, expected) in TABLE {
@@ -702,7 +704,11 @@ mod tests {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");
                 continue;
             };
-            assert_eq!(sites(&Image::mapped(&mapped)), Ok(expected), "{build}");
+            assert_eq!(
+                resolve(build, &Image::mapped(&mapped)),
+                Ok(expected),
+                "{build}"
+            );
         }
     }
 
@@ -710,7 +716,7 @@ mod tests {
     fn sites_resolve_on_every_september_build() {
         for build in BUILDS_2026 {
             if let Some(mapped) = reference(build, "logic.dll") {
-                assert!(sites(&Image::mapped(&mapped)).is_ok(), "{build}");
+                assert!(resolve(build, &Image::mapped(&mapped)).is_ok(), "{build}");
             }
         }
     }
@@ -721,7 +727,7 @@ mod tests {
     fn the_december_builds_are_refused() {
         for build in BUILDS.into_iter().filter(|b| !BUILDS_2026.contains(b)) {
             if let Some(mapped) = reference(build, "logic.dll") {
-                assert!(sites(&Image::mapped(&mapped)).is_err(), "{build}");
+                assert!(resolve(build, &Image::mapped(&mapped)).is_err(), "{build}");
             }
         }
     }
@@ -740,6 +746,6 @@ mod tests {
             image: &changed,
             base: mapped.base,
         };
-        assert!(sites(&image).is_err());
+        assert!(resolve(build, &image).is_err());
     }
 }

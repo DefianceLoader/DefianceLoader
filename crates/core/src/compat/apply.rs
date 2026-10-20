@@ -332,6 +332,13 @@ pub fn apply(
 /// The game.dll half: one allocated block carrying the squad expansion, three
 /// imm64 slots in it resolved against the module, and two hooks jumping into
 /// it. Nothing here is written until every check has passed.
+///
+/// A rerun against a process this patch already holds writes nothing: every
+/// hook must jump, as this patch writes it, into one block that holds this
+/// payload with its fixups and exports resolved as this run resolves them.
+/// The block's trace ring and TAB modifier cell are state the game and Core
+/// write, so they are not compared and are left as they are. A jump anywhere
+/// else, or hooks only partly written, belong to another patch and are refused.
 pub fn apply_game(
     patch: &GamePatch,
     target: &Target,
@@ -339,30 +346,6 @@ pub fn apply_game(
 ) -> Result<&'static str, String> {
     let process = Process::open(target.process_id)?;
     let at = |rva: usize| unsafe { target.base.add(rva) };
-
-    let mut already = 0;
-    for hook in &patch.hooks {
-        let now = process.read(at(hook.rva), hook.displaced.len())?;
-        if now[0] == 0xe9 {
-            already += 1;
-            continue;
-        }
-        if now != hook.displaced {
-            return Err(format!(
-                "game.dll rva {:#x} reads {} but this patch expects {}; \
-                 this is not the build it was written for",
-                hook.rva,
-                sha256::hex(&now),
-                sha256::hex(&hook.displaced)
-            ));
-        }
-    }
-    if already == patch.hooks.len() {
-        return Ok("already patched; nothing to do");
-    }
-    if already != 0 {
-        return Err("game.dll has some hooks written and not others; restart the game".to_string());
-    }
 
     let anchor = process.read(at(patch.anchor_rva), patch.anchor.len())?;
     if anchor != patch.anchor {
@@ -385,8 +368,6 @@ pub fn apply_game(
         }
     }
 
-    let block = process.reserve_near(at(0), patch.block_bytes)?;
-
     // the three references back into the module, which an allocated block
     // cannot reach with a baked rel32
     let mut code = payload.to_vec();
@@ -407,6 +388,55 @@ pub fn apply_game(
         let address = resolve_export(&export.dll, &export.name)? as u64;
         code[export.offset..export.offset + 8].copy_from_slice(&address.to_le_bytes());
     }
+
+    let mut stock = 0;
+    let mut owned: Option<usize> = None;
+    for hook in &patch.hooks {
+        let now = process.read(at(hook.rva), hook.displaced.len())?;
+        if now == hook.displaced {
+            stock += 1;
+            continue;
+        }
+        let Some(block) = jump_block(&now, at(hook.rva) as usize, hook.entry) else {
+            return Err(format!(
+                "game.dll rva {:#x} reads {} but this patch expects {} or its own jump; \
+                 another patch owns it, or this is not the build it was written for",
+                hook.rva,
+                sha256::hex(&now),
+                sha256::hex(&hook.displaced)
+            ));
+        };
+        if owned.is_some_and(|first| first != block) {
+            return Err(format!(
+                "game.dll rva {:#x} jumps into a different block than the other hooks; \
+                 another patch owns some of them; restart the game",
+                hook.rva
+            ));
+        }
+        owned = Some(block);
+    }
+    if let Some(block) = owned {
+        if stock != 0 {
+            return Err(
+                "game.dll has some hooks written and not others; restart the game".to_string(),
+            );
+        }
+        let landed = process.read(block as *const u8, code.len()).map_err(|_| {
+            format!(
+                "the game.dll hooks jump to {block:#x}, which holds no readable block; \
+                 another patch owns them; restart the game"
+            )
+        })?;
+        if let Some(offset) = first_difference(&code, &landed, &game_state(patch, payload)) {
+            return Err(format!(
+                "the block the game.dll hooks jump to ({block:#x}) differs from this payload \
+                 at +{offset:#x}; another patch or version owns them; restart the game"
+            ));
+        }
+        return Ok("already patched; nothing to do");
+    }
+
+    let block = process.reserve_near(at(0), patch.block_bytes)?;
     process.write(block, &code)?;
     if process.read(block, code.len())? != code {
         return Err("the squad expansion did not take the write".to_string());
@@ -440,6 +470,52 @@ pub fn apply_game(
         patch.hooks.len()
     ));
     Ok("patched")
+}
+
+/// The block that a hook written as [`apply_game`] writes it jumps into: a
+/// rel32 `jmp` to `entry` bytes past the block's start, then nops over the
+/// rest of the displaced run. `None` for any other bytes.
+fn jump_block(site_bytes: &[u8], site: usize, entry: usize) -> Option<usize> {
+    if site_bytes.len() < 5 || site_bytes[0] != 0xe9 || site_bytes[5..].iter().any(|&b| b != 0x90) {
+        return None;
+    }
+    let rel = i32::from_le_bytes(site_bytes[1..5].try_into().ok()?) as isize;
+    (site as isize)
+        .checked_add(5 + rel)?
+        .checked_sub(entry as isize)
+        .map(|block| block as usize)
+}
+
+/// The cells of the game.dll block that the running game and Core write, as
+/// payload offsets: the trace ring, which fills the zero run starting at
+/// `trace_offset`, and the TAB modifier's virtual key. Only cells inside the
+/// payload are listed; the rest of the block is never compared.
+fn game_state(patch: &GamePatch, payload: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let mut state = Vec::new();
+    if patch.trace_offset < payload.len() {
+        let end = payload[patch.trace_offset..]
+            .iter()
+            .position(|&b| b != 0)
+            .map_or(payload.len(), |run| patch.trace_offset + run);
+        state.push(patch.trace_offset..end);
+    }
+    if patch.tab_modifier_offset < payload.len() {
+        state.push(patch.tab_modifier_offset..(patch.tab_modifier_offset + 8).min(payload.len()));
+    }
+    state
+}
+
+/// The first offset outside `state` where `landed` differs from `expected`.
+fn first_difference(
+    expected: &[u8],
+    landed: &[u8],
+    state: &[std::ops::Range<usize>],
+) -> Option<usize> {
+    if landed.len() < expected.len() {
+        return Some(landed.len());
+    }
+    (0..expected.len())
+        .find(|&i| expected[i] != landed[i] && !state.iter().any(|range| range.contains(&i)))
 }
 
 /// Exercises the whole write path without the game: a stand-in module is
@@ -528,7 +604,7 @@ pub fn self_test(patch: &Patch, payload: &[u8]) -> Result<(), String> {
             .as_ptr()
             .add(patch.move_call_site + 5)
             .offset(move_rel)
-    } as *const u8;
+    };
     if move_entry != unsafe { block.add(patch.move_offset) } {
         return Err(format!(
             "the detour points at {move_entry:p}, not the filter at +{:#x}",
@@ -542,7 +618,7 @@ pub fn self_test(patch: &Patch, payload: &[u8]) -> Result<(), String> {
             return Err(format!("the detour at {:#x} was not written", hook.rva));
         }
         let rel = i32::from_le_bytes([site[1], site[2], site[3], site[4]]) as isize;
-        let entry = unsafe { image.as_ptr().add(hook.rva + 5).offset(rel) } as *const u8;
+        let entry = unsafe { image.as_ptr().add(hook.rva + 5).offset(rel) };
         if entry != unsafe { block.add(hook.entry) } {
             return Err(format!(
                 "the detour at {:#x} points at {entry:p}, not its stub at +{:#x}",
@@ -563,7 +639,7 @@ pub fn self_test(patch: &Patch, payload: &[u8]) -> Result<(), String> {
             ));
         }
         let rel = i32::from_le_bytes([site[1], site[2], site[3], site[4]]) as isize;
-        let entry = unsafe { image.as_ptr().add(call.rva + 5).offset(rel) } as *const u8;
+        let entry = unsafe { image.as_ptr().add(call.rva + 5).offset(rel) };
         if entry != unsafe { block.add(call.entry) } {
             return Err(format!(
                 "the pose call at {:#x} points at {entry:p}, not its entry at +{:#x}",
@@ -674,25 +750,6 @@ pub fn self_test(patch: &Patch, payload: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::payload_fits_block;
-
-    #[test]
-    fn code_after_cursor_requires_reserved_zero_state_and_block_space() {
-        let mut payload = vec![0x90; 32];
-        payload[16..20].fill(0);
-        assert!(payload_fits_block(&payload, 32, 16));
-        payload[19] = 0x90;
-        assert!(!payload_fits_block(&payload, 32, 16));
-        payload[19] = 0;
-        assert!(!payload_fits_block(&payload, 31, 16));
-        assert!(!payload_fits_block(&payload[..8], 19, 16));
-        assert!(!payload_fits_block(&payload[..8], 32, usize::MAX));
-        assert!(payload_fits_block(&payload[..8], 32, 16));
-    }
-}
-
 /// The game.dll half of the self test: a stand-in module with the displaced
 /// bytes planted, then a check that each hook jumps where it should and that
 /// every fixup was resolved against the module.
@@ -759,6 +816,7 @@ pub fn self_test_game(patch: &GamePatch, payload: &[u8]) -> Result<(), String> {
         return Err(format!("a second run should be a no-op, got {again:?}"));
     }
     println!("  game.dll second run: {again}");
+    reapply_ownership(patch, payload, &mut image, block as *mut u8)?;
 
     // a build it was not written for must be refused without writing
     let mut wrong = vec![0u8; span];
@@ -780,4 +838,129 @@ pub fn self_test_game(patch: &GamePatch, payload: &[u8]) -> Result<(), String> {
         return Err("a foreign build was refused, but only after writing".to_string());
     }
     Ok(())
+}
+
+/// The rerun cases of [`self_test_game`], against an `image` the first run
+/// patched with its block at `block`. Jumps that are not exactly this patch's
+/// must be refused with the image and the block unchanged; writes to the
+/// block's mutable state must not stop a rerun from being a no-op.
+fn reapply_ownership(
+    patch: &GamePatch,
+    payload: &[u8],
+    image: &mut [u8],
+    block: *mut u8,
+) -> Result<(), String> {
+    let span = patch.block_bytes;
+    let block_now = |b: *mut u8| unsafe { std::slice::from_raw_parts(b, span) }.to_vec();
+    let patched = image.to_vec();
+    let written = block_now(block);
+    let restore = |image: &mut [u8]| {
+        image.copy_from_slice(&patched);
+        unsafe { std::ptr::copy_nonoverlapping(written.as_ptr(), block, span) };
+    };
+    let base = image.as_mut_ptr();
+    let target = Target {
+        process_id: std::process::id(),
+        base,
+        size: image.len(),
+        path: PathBuf::new(),
+    };
+    // a hook as `apply_game` writes it, jumping `entry` bytes into `into`
+    let jump = |image: &mut [u8], hook: &super::descriptor::Hook, into: usize| {
+        let from = unsafe { base.add(hook.rva + 5) } as isize;
+        let rel = (into + hook.entry) as isize - from;
+        let site = &mut image[hook.rva..hook.rva + hook.displaced.len()];
+        site[0] = 0xe9;
+        site[1..5].copy_from_slice(&(rel as i32).to_le_bytes());
+        site[5..].fill(0x90);
+    };
+
+    type Case<'a> = (&'static str, Box<dyn Fn(&mut [u8]) + 'a>);
+    let mut cases: Vec<Case> = vec![
+        (
+            "a foreign jump at every hook",
+            Box::new(|image: &mut [u8]| {
+                for hook in &patch.hooks {
+                    jump(image, hook, base as usize);
+                }
+            }),
+        ),
+        (
+            "a hook that is neither stock nor a jump",
+            Box::new(|image: &mut [u8]| {
+                let hook = &patch.hooks[0];
+                image[hook.rva..hook.rva + hook.displaced.len()].fill(0xcc);
+            }),
+        ),
+        (
+            "hooks only partly written",
+            Box::new(|image: &mut [u8]| {
+                let hook = &patch.hooks[0];
+                image[hook.rva..hook.rva + hook.displaced.len()].copy_from_slice(&hook.displaced);
+            }),
+        ),
+        (
+            "a tampered block",
+            Box::new(|_: &mut [u8]| unsafe { *block ^= 0xff }),
+        ),
+    ];
+    if patch.hooks.len() > 1 {
+        cases.push((
+            "hooks jumping into different blocks",
+            Box::new(|image: &mut [u8]| jump(image, &patch.hooks[1], block as usize + 0x10)),
+        ));
+    }
+    for (name, tamper) in &cases {
+        tamper(image);
+        let before = (image.to_vec(), block_now(block));
+        match apply_game(patch, &target, payload) {
+            Err(message) => println!("  game.dll {name} refused: {message}"),
+            Ok(outcome) => return Err(format!("{name} was not refused: {outcome:?}")),
+        }
+        if (image.to_vec(), block_now(block)) != before {
+            return Err(format!("{name} was refused, but only after writing"));
+        }
+        restore(image);
+    }
+
+    // the trace ring and the TAB modifier change under a running game
+    let mut state = game_state(patch, payload);
+    state.push(patch.tab_modifier_offset..patch.tab_modifier_offset + 8);
+    for range in &state {
+        for offset in range.clone().filter(|&offset| offset < span) {
+            unsafe { *block.add(offset) = 0x5a };
+        }
+    }
+    let live = block_now(block);
+    let again = apply_game(patch, &target, payload)?;
+    if !again.starts_with("already") {
+        return Err(format!(
+            "a rerun over live trace and TAB state was not a no-op: {again:?}"
+        ));
+    }
+    if block_now(block) != live || image != patched {
+        return Err("a rerun over live trace and TAB state rewrote it".to_string());
+    }
+    println!("  game.dll rerun over live state: {again}");
+    restore(image);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::payload_fits_block;
+
+    #[test]
+    fn code_after_cursor_requires_reserved_zero_state_and_block_space() {
+        let mut payload = vec![0x90; 32];
+        payload[16..20].fill(0);
+        assert!(payload_fits_block(&payload, 32, 16));
+        payload[19] = 0x90;
+        assert!(!payload_fits_block(&payload, 32, 16));
+        payload[19] = 0;
+        assert!(!payload_fits_block(&payload, 31, 16));
+        assert!(!payload_fits_block(&payload[..8], 19, 16));
+        assert!(!payload_fits_block(&payload[..8], 32, usize::MAX));
+        assert!(payload_fits_block(&payload[..8], 32, 16));
+    }
 }

@@ -2,14 +2,14 @@
   "schema": 1,
   "id": "defiance.moving-grenades",
   "dll": "defiance_plugin_moving_grenades.dll",
-  "version": "0.1.22",
+  "version": "0.1.23",
   "abi": 5,
   "group": "infantry",
   "settings": [{
     "key": "enabled", "type": "bool", "default": "false",
     "description": "Experimental: preserves moving infantry routes while body aim tracks the live grenade target during throws."
   }],
-  "depends": [{ "id": "defiance.moving-actions" }],
+  "depends": [{ "id": "defiance.moving-actions" }, { "id": "defiance.core", "min": "0.9.0" }],
   "conflicts": ["defiance.moving-grenade-probe"],
   "hot_reload": false
 }

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "defiance-api"
-version = "0.1.1"
+version = "0.2.0"
 
 [[package]]
 name = "defiance-build-support"
@@ -13,6 +13,9 @@ version = "0.1.0"
 [[package]]
 name = "defiance-core"
 version = "0.1.0"
+dependencies = [
+ "defiance-sites",
+]
 
 [[package]]
 name = "defiance-feature-sdk"
@@ -20,11 +23,12 @@ version = "0.1.1"
 dependencies = [
  "defiance-api",
  "defiance-core",
+ "defiance-plugin",
 ]
 
 [[package]]
 name = "defiance-loader"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -38,6 +42,14 @@ dependencies = [
  "defiance-build-support",
  "defiance-core",
  "defiance-feature-sdk",
+]
+
+[[package]]
+name = "defiance-plugin"
+version = "0.2.0"
+dependencies = [
+ "defiance-api",
+ "defiance-sites",
 ]
 
 [[package]]
@@ -60,22 +72,25 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-core"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
  "defiance-core",
  "defiance-feature-sdk",
+ "defiance-plugin",
+ "defiance-sites",
 ]
 
 [[package]]
 name = "defiance-plugin-diagnostics"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
  "defiance-core",
- "defiance-feature-sdk",
+ "defiance-plugin",
+ "defiance-sites",
 ]
 
 [[package]]
@@ -111,7 +126,9 @@ dependencies = [
  "defiance-api",
  "defiance-core",
  "defiance-loader",
+ "defiance-plugin",
  "defiance-plugin-core",
+ "defiance-sites",
 ]
 
 [[package]]
@@ -125,12 +142,13 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-performance"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
  "defiance-core",
- "defiance-feature-sdk",
+ "defiance-plugin",
+ "defiance-sites",
 ]
 
 [[package]]
@@ -171,10 +189,39 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-vehicle-special-fire"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
  "defiance-core",
  "defiance-feature-sdk",
+ "defiance-plugin",
+ "defiance-sites",
 ]
+
+[[package]]
+name = "defiance-sig"
+version = "0.1.0"
+dependencies = [
+ "defiance-sites",
+ "iced-x86",
+]
+
+[[package]]
+name = "defiance-sites"
+version = "0.1.0"
+
+[[package]]
+name = "iced-x86"
+version = "1.21.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c447cff8c7f384a7d4f741cfcff32f75f3ad02b406432e8d6c878d56b1edf6b"
+dependencies = [
+ "lazy_static",
+]
+
+[[package]]
+name = "lazy_static"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"

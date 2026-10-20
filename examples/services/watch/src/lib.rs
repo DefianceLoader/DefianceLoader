@@ -2,10 +2,10 @@
 //! table and offers its own `watch`, which calls through it to the counter.
 //! Loaded as a startup-only plugin (`hot_reload: false`), it is the holder a
 //! hot reload of the counter must keep the old copies alive for.
-use defiance_api::{Api, Plugin, ABI_VERSION, LOG_ERROR};
+use defiance_plugin::defiance_api::{Api, Plugin, ABI_VERSION, LOG_ERROR};
 use example_counter_contract::TotalV1;
 use std::sync::OnceLock;
-defiance_feature_sdk::service_handshake!();
+defiance_plugin::service_handshake!();
 
 static USER: OnceLock<&'static TotalV1> = OnceLock::new();
 unsafe extern "C" fn total() -> u64 {
@@ -18,7 +18,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
         return 1;
     }
     let Some(user) =
-        defiance_feature_sdk::services::query::<TotalV1>(c"example.counter-user", c"total", 1)
+        defiance_plugin::services::query::<TotalV1>(c"example.counter-user", c"total", 1)
     else {
         ((*api).log)(
             LOG_ERROR,
@@ -27,7 +27,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
         return 1;
     };
     let _ = USER.set(user);
-    if defiance_feature_sdk::services::register(c"watch", 1, &WATCH).is_err() {
+    if defiance_plugin::services::register(c"watch", 1, &WATCH).is_err() {
         return 1;
     }
     0
@@ -35,7 +35,7 @@ unsafe extern "C" fn init(api: *const Api) -> i32 {
 
 #[no_mangle]
 pub extern "C" fn defiance_plugin() -> *const Plugin {
-    defiance_api::leak(Plugin {
+    defiance_plugin::defiance_api::leak(Plugin {
         abi_version: ABI_VERSION,
         name: c"example.counter-watch".as_ptr(),
         version: c"0.1.0".as_ptr(),

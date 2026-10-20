@@ -7,10 +7,11 @@
 # release, to try the build.
 #
 # The package holds the loader, the plugins and their documentation, built from
-# the committed sources and payloads; no game files are needed. The squad-scroll
-# companion UI mod is derived from the game's own UI files, so it is built on a
-# machine with the game (`python tools/package.py --companion-only --game ...`)
-# and uploaded separately. Anyone can check a downloaded file against this run:
+# the committed sources and payloads; no game files are needed. The companion
+# game-data mods (defiance-companion-data-<tag>.zip) are derived from the game's
+# own UI and animation files, so they are built on a machine with the game
+# (`python tools/package.py --companion-only --version <tag> --game ...`) and
+# uploaded separately. Anyone can check a downloaded file against this run:
 #   gh attestation verify <file> -R DefianceLoader/DefianceLoader
 name: release
 
@@ -46,7 +47,9 @@ jobs:
           cargo build --release --manifest-path plugins/legion-vehicle-hacking/Cargo.toml
           cargo build --release --manifest-path plugins/vehicle-arrival/Cargo.toml
           cargo build --release --manifest-path plugins/experience-levels/Cargo.toml
+          cargo build --release --manifest-path plugins/supply-radius/Cargo.toml
           cargo build --release --manifest-path plugins/deployed-repair/Cargo.toml
+          cargo build --release --manifest-path plugins/table-merge/Cargo.toml
           cargo build --release --manifest-path plugins/cover-markers/Cargo.toml
           cargo build --release --manifest-path plugins/weapon-drops/Cargo.toml
           cargo build --release --manifest-path plugins/moving-actions/Cargo.toml
@@ -70,6 +73,10 @@ jobs:
           python tools/package.py --out "out/release/defiance-loader-$name.zip"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/package.py --startup exe --out "out/release/defiance-loader-exe-$name.zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # The SDK bundles target/release/defiance-plugin-host.exe, which the
+          # workspace `cargo build --release` above built.
+          python tools/package_sdk.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # PowerShell does not expand globs for native commands; list the files.
           python tools/checksums.py (Get-ChildItem out/release/*.zip).FullName --out out/release/SHA256SUMS.txt

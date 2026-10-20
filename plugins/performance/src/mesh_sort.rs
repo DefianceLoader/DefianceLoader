@@ -18,6 +18,7 @@ use crate::plan::{self, Kind, Plan, Write};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// `cmp byte [rsi+0x451], 0` (batching on), the mesh list's size above one,
@@ -189,14 +190,14 @@ pub fn plan(api: &Api, setting: &str) -> Result<Plan, String> {
     })
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     if setting == "engine" {
-        return;
+        return Feature::Off;
     }
     let result = plan(api, setting).and_then(|plan| {
         plan::apply(api, &plan).map_err(|_| "its call could not be redirected".to_string())
     });
-    match result {
+    match &result {
         Ok(()) => super::say(
             api,
             LOG_INFO,
@@ -208,6 +209,7 @@ pub fn install(api: &Api, setting: &str) {
             &format!("mesh sort: {e}; the game's own is used"),
         ),
     }
+    result.into()
 }
 
 #[cfg(test)]
@@ -252,6 +254,8 @@ mod tests {
 
     /// `n` meshes: few distinct keys (negative ones too) and flags, so most
     /// comparisons tie on the key.
+    // Fixture pointers are handed to the native game routine and must remain stable.
+    #[allow(clippy::vec_box)]
     fn meshes(rng: &mut Rng, n: usize, vtable: &[usize; 33]) -> Vec<Box<Mesh>> {
         let keys = 1 + rng.below(40) as i64;
         (0..n)
@@ -306,15 +310,15 @@ mod tests {
     fn world2() -> Option<Sort> {
         let dir = std::env::var_os("DEFIANCE_GAME_DIR")?;
         let path = std::path::Path::new(&dir).join("bin").join("world2.dll");
-        let image = defiance_core::pe::map_file(&path).ok()?;
+        let image = defiance_sites::pe::map_file(&path).ok()?;
         let find = |text: &str| -> Option<usize> {
-            let pattern = defiance_core::pattern::parse(text).ok()?;
-            let hits = defiance_core::scan::scan(&image, &pattern);
+            let pattern = defiance_sites::pattern::parse(text).ok()?;
+            let hits = defiance_sites::scan::scan(&image, &pattern);
             (hits.len() == 1).then(|| hits[0])
         };
         let site = SITE_PATTERNS.iter().find_map(|text| find(text))?;
         let compare = find(COMPARE_PATTERN)?;
-        let sort_pattern = defiance_core::pattern::parse(SORT_PATTERN).ok()?;
+        let sort_pattern = defiance_sites::pattern::parse(SORT_PATTERN).ok()?;
         let wide: Vec<u16> = path
             .as_os_str()
             .to_string_lossy()
@@ -326,7 +330,7 @@ mod tests {
         assert!(!base.is_null());
         let at = |rva: usize| unsafe { base.add(rva) };
         let sort_rva = unsafe { call_target(at(site + SITE_CALL_AT)) } - base as usize;
-        assert!(defiance_core::scan::scan(&image, &sort_pattern).contains(&sort_rva));
+        assert!(defiance_sites::scan::scan(&image, &sort_pattern).contains(&sort_rva));
         assert_eq!(sort_rva + COMPARE_AT, compare);
         let call = at(sort_rva + MEMMOVE_CALL_AT);
         assert_eq!(unsafe { *call }, 0xe8);

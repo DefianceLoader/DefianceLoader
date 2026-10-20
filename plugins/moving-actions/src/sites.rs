@@ -9,7 +9,7 @@
 //! [`GETTER`] with this build's RVAs filled in. A build where the getter does
 //! not resolve to exactly one place, or where any of those bytes differ, is
 //! refused and nothing is patched.
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 const SIGNATURE: Signature = sig(
     "movement speed getter",

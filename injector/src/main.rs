@@ -718,7 +718,7 @@ fn select_probe(patch: &Patch, target: &Target) -> Result<(), String> {
         .map(|i| (entry(i, 0), entry(i, 1)))
         .filter(|&(at, _)| at != 0)
         .collect();
-    readers.sort_by(|a, b| b.1.cmp(&a.1));
+    readers.sort_by_key(|a| std::cmp::Reverse(a.1));
     println!(
         "\nwho read a squad's behaviour ({} callers):",
         readers.len()
@@ -1044,7 +1044,7 @@ fn main() {
         with_game.unwrap_or(settings.game),
         scan.unwrap_or(settings.builds),
     );
-    let selected = mode.unwrap_or_else(|| {
+    let selected = mode.unwrap_or({
         if wants_patches {
             settings::Mode::Patches
         } else {

@@ -17,6 +17,7 @@
 use crate::plan::{self, Kind, Plan, Write};
 use core::ffi::c_void;
 use defiance_api::{Api, LOG_INFO, LOG_WARN};
+use defiance_plugin::startup::Feature;
 
 /// All of `fn_daeb0`: the minor loop, the sign select (`1.0`, `-1.0`), the
 /// 3×3 and 4×4 determinant calls, and the transposed scaled stores.
@@ -99,20 +100,20 @@ fn det3(a: [f32; 9]) -> f32 {
 pub fn invert(m: &mut [f32; 16]) {
     let [m00, m01, m02, m03, m10, m11, m12, m13, m20, m21, m22, m23, m30, m31, m32, m33] = *m;
     let c00 = det3([m11, m12, m13, m21, m22, m23, m31, m32, m33]) * 1.0;
-    let c01 = det3([m10, m12, m13, m20, m22, m23, m30, m32, m33]) * -1.0;
+    let c01 = -det3([m10, m12, m13, m20, m22, m23, m30, m32, m33]);
     let c02 = det3([m10, m11, m13, m20, m21, m23, m30, m31, m33]) * 1.0;
-    let c03 = det3([m10, m11, m12, m20, m21, m22, m30, m31, m32]) * -1.0;
-    let c10 = det3([m01, m02, m03, m21, m22, m23, m31, m32, m33]) * -1.0;
+    let c03 = -det3([m10, m11, m12, m20, m21, m22, m30, m31, m32]);
+    let c10 = -det3([m01, m02, m03, m21, m22, m23, m31, m32, m33]);
     let c11 = det3([m00, m02, m03, m20, m22, m23, m30, m32, m33]) * 1.0;
-    let c12 = det3([m00, m01, m03, m20, m21, m23, m30, m31, m33]) * -1.0;
+    let c12 = -det3([m00, m01, m03, m20, m21, m23, m30, m31, m33]);
     let c13 = det3([m00, m01, m02, m20, m21, m22, m30, m31, m32]) * 1.0;
     let c20 = det3([m01, m02, m03, m11, m12, m13, m31, m32, m33]) * 1.0;
-    let c21 = det3([m00, m02, m03, m10, m12, m13, m30, m32, m33]) * -1.0;
+    let c21 = -det3([m00, m02, m03, m10, m12, m13, m30, m32, m33]);
     let c22 = det3([m00, m01, m03, m10, m11, m13, m30, m31, m33]) * 1.0;
-    let c23 = det3([m00, m01, m02, m10, m11, m12, m30, m31, m32]) * -1.0;
-    let c30 = det3([m01, m02, m03, m11, m12, m13, m21, m22, m23]) * -1.0;
+    let c23 = -det3([m00, m01, m02, m10, m11, m12, m30, m31, m32]);
+    let c30 = -det3([m01, m02, m03, m11, m12, m13, m21, m22, m23]);
     let c31 = det3([m00, m02, m03, m10, m12, m13, m20, m22, m23]) * 1.0;
-    let c32 = det3([m00, m01, m03, m10, m11, m13, m20, m21, m23]) * -1.0;
+    let c32 = -det3([m00, m01, m03, m10, m11, m13, m20, m21, m23]);
     let c33 = det3([m00, m01, m02, m10, m11, m12, m20, m21, m22]) * 1.0;
     let t0 = det3([m11, m12, m13, m21, m22, m23, m31, m32, m33]) * m00;
     let t1 = det3([m01, m02, m03, m21, m22, m23, m31, m32, m33]) * m10;
@@ -208,14 +209,14 @@ pub fn plan(api: &Api, setting: &str) -> Result<Plan, String> {
     })
 }
 
-pub fn install(api: &Api, setting: &str) {
+pub fn install(api: &Api, setting: &str) -> Feature {
     if setting == "engine" {
-        return;
+        return Feature::Off;
     }
     let result = plan(api, setting).and_then(|plan| {
         plan::apply(api, &plan).map_err(|_| "it could not be replaced".to_string())
     });
-    match result {
+    match &result {
         Ok(()) => super::say(
             api,
             LOG_INFO,
@@ -227,6 +228,7 @@ pub fn install(api: &Api, setting: &str) {
             &format!("matrix inverse: {e}; the game's own is used"),
         ),
     }
+    result.into()
 }
 
 #[cfg(test)]
@@ -308,10 +310,10 @@ mod tests {
         let dir = std::env::var_os("DEFIANCE_GAME_DIR")?;
         let path = std::path::Path::new(&dir).join("bin").join("world2.dll");
         // Locate by rva in the file laid out as mapped, then use the loaded copy.
-        let image = defiance_core::pe::map_file(&path).ok()?;
+        let image = defiance_sites::pe::map_file(&path).ok()?;
         let find = |text: &str| -> Option<usize> {
-            let pattern = defiance_core::pattern::parse(text).ok()?;
-            let hits = defiance_core::scan::scan(&image, &pattern);
+            let pattern = defiance_sites::pattern::parse(text).ok()?;
+            let hits = defiance_sites::scan::scan(&image, &pattern);
             (hits.len() == 1).then(|| hits[0])
         };
         let (inverse_rva, det4_rva, det3_rva) = (

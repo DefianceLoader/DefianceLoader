@@ -1,0 +1,65 @@
+# Publish the plugin SDK crates to crates.io: `defiance-api` (the ABI),
+# `defiance-sites` (the signature and RTTI scanner) and `defiance-plugin` (the
+# Rust SDK over both), in that dependency order.
+#
+# Run by hand (Actions > publish-crates > Run workflow) after the release that
+# ships the same SDK version. `defiance-api` and `defiance-plugin` carry the
+# SDK's version (docs/compatibility.md); bump both with
+# `mise run bump <level> sdk` and give the version a `## <version>` section in
+# crates/api/CHANGELOG.md, the SDK's changelog, first. `defiance-sites` keeps its own version. A crate whose
+# version is already on crates.io is skipped, so a rerun publishes only what is
+# new. One `cargo publish` takes every remaining crate, so a dry run verifies
+# `defiance-plugin` against the unpublished `defiance-api` and `defiance-sites`
+# it would publish alongside.
+#
+# Needs the repository secret CARGO_REGISTRY_TOKEN, a crates.io API token
+# scoped to publish-update for the three crates (publish-new for a first upload).
+name: publish-crates
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Package and verify only; upload nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check the changelog names this version
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages |
+            Where-Object name -eq 'defiance-api' | ForEach-Object version
+          if (-not (Select-String -Path crates/api/CHANGELOG.md -Pattern "^## $([regex]::Escape($version)) " -Quiet)) {
+            Write-Error "crates/api/CHANGELOG.md has no '## $version (ABI n)' section"
+            exit 1
+          }
+      - name: Publish
+        shell: pwsh
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          $packages = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages
+          $selected = @()
+          foreach ($name in 'defiance-api', 'defiance-sites', 'defiance-plugin') {
+            $version = ($packages | Where-Object name -eq $name).version
+            try {
+              Invoke-RestMethod "https://crates.io/api/v1/crates/$name/$version" -UserAgent 'DefianceLoader publish-crates' | Out-Null
+              Write-Output "$name $version is already on crates.io; skipping it"
+            } catch {
+              if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw }
+              $selected += '-p', $name
+            }
+          }
+          if (-not $selected) { Write-Output 'every crate is already published'; exit 0 }
+          if ('${{ inputs.dry_run }}' -eq 'true') { $selected += '--dry-run' }
+          cargo publish @selected
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

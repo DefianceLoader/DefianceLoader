@@ -883,7 +883,7 @@ unsafe fn same_native_target(left: usize, right: usize) -> bool {
         }
         return false;
     }
-    // FUN_1801124f0 consumes both owned copies through the normal
+    // FUN_180112460 consumes both owned copies through the normal
     // PtrJunction release path after comparing resolved target identity.
     unsafe {
         std::mem::transmute::<usize, TargetEquals>(equals)(&mut left_clone, &mut right_clone) & 0xff
@@ -918,9 +918,7 @@ unsafe fn automatic_intent(owner: usize) -> bool {
         .get()
         .and_then(|orders| orders.lock().ok())
         .and_then(|mut orders| {
-            let Some(order) = orders.get_mut(&owner) else {
-                return None;
-            };
+            let order = orders.get_mut(&owner)?;
             let entity = unsafe { q(owner, 0x18) };
             let target = unsafe { q(owner, 0x98) };
             if !reset && order.matches(entity, target) {
@@ -965,9 +963,7 @@ unsafe fn passenger_source(owner: usize, gun: usize) -> Option<usize> {
     {
         return None;
     }
-    let Some(index) = (0..count).find(|&i| unsafe { q(begin + i * 8, 0) } == gun) else {
-        return None;
-    };
+    let index = (0..count).find(|&i| unsafe { q(begin + i * 8, 0) } == gun)?;
     let source = unsafe { q(sources + index * 8, 0) };
     if source == 0 {
         return None;
@@ -1073,9 +1069,7 @@ fn throttle(gun: usize) -> bool {
 }
 
 fn should_throttle_at(previous: Option<Instant>, now: Instant) -> bool {
-    previous.map_or(false, |at| {
-        now.saturating_duration_since(at) < Duration::from_secs(1)
-    })
+    previous.is_some_and(|at| now.saturating_duration_since(at) < Duration::from_secs(1))
 }
 
 fn first_usable_candidate<C: Copy, H>(
@@ -1112,9 +1106,7 @@ fn retain_visible_target(
         if candidate != current_entity {
             continue;
         }
-        let Some(target) = select(candidate) else {
-            return None;
-        };
+        let target = select(candidate)?;
         if same(current, target) && works(target) {
             return Some(target);
         }
@@ -1398,9 +1390,10 @@ mod tests {
         put_usize(&mut ai.0, 8, 0);
         verify(false); // A unit without Gunners keeps native behavior.
         put_usize(&mut ai.0, 8, 1);
-        guns[0] = 0;
+        // The simulated native view retains a raw pointer to this slot.
+        unsafe { guns.as_mut_ptr().write(0) };
         verify(false); // Empty bindings do not change native vehicle behavior.
-        guns[0] = gun.0.as_ptr() as usize;
+        unsafe { guns.as_mut_ptr().write(gun.0.as_ptr() as usize) };
         verify(true);
         // Null and empty inputs remain native calls, with no spurious release.
         MOVE_TRANSITIONS.store(0, Ordering::SeqCst);

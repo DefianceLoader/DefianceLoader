@@ -43,6 +43,8 @@ cargo build --release --manifest-path plugins/ability-groups/Cargo.toml
 cargo build --release --manifest-path plugins/legion-vehicle-hacking/Cargo.toml
 cargo build --release --manifest-path plugins/vehicle-arrival/Cargo.toml
 cargo build --release --manifest-path plugins/deployed-repair/Cargo.toml
+cargo build --release --manifest-path plugins/supply-radius/Cargo.toml
+cargo build --release --manifest-path plugins/table-merge/Cargo.toml
 cargo build --release --manifest-path plugins/cover-markers/Cargo.toml
 cargo build --release --manifest-path plugins/weapon-drops/Cargo.toml
 cargo build --release --manifest-path plugins/moving-actions/Cargo.toml
@@ -85,8 +87,12 @@ the same generated data. Track the builder and recipes, and keep generated
 game assets under the ignored `out/` directory.
 
 ```bat
-python tools/package.py --companion-only --game "C:\Games\...\Terminator Dark Fate - Defiance"
+python tools/package.py --companion-only --version v1.9.0 --game "C:\Games\...\Terminator Dark Fate - Defiance"
 ```
+
+This writes `out/defiance-companion-data-v1.9.0.zip`, named after the release
+tag like the loader zips (`out/defiance-companion-data.zip` without
+`--version`). Releases up to v1.8.1 called it `defiance-squad-scroll-ui.zip`.
 
 ## What the loader does
 

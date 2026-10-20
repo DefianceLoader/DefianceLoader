@@ -10,7 +10,7 @@
 //! the plugin so the tests check them whether or not a diagnostic feature is on.
 #![cfg_attr(not(feature = "render-profile"), allow(dead_code))]
 
-use defiance_core::sites::{sig, Image, Signature};
+use defiance_sites::{sig, Image, Signature};
 
 /// The logic.dll functions `tree_sway` hooks, as rvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

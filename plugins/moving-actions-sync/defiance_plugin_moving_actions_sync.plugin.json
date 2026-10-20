@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.moving-actions-sync",
   "dll": "defiance_plugin_moving_actions_sync.dll",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "abi": 5,
   "group": "infantry",
   "settings": [
@@ -13,6 +13,9 @@
       "description": "Completes the displayed weapon handoff when the weapon-change timer finishes with an outdated weapon model. Verified Steam and GOG September 2026 builds."
     }
   ],
-  "depends": [{ "id": "defiance.moving-actions" }],
+  "depends": [
+    { "id": "defiance.core", "min": "0.9.0" },
+    { "id": "defiance.moving-actions" }
+  ],
   "conflicts": []
 }
