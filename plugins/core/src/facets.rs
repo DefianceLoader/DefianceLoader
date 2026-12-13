@@ -163,7 +163,7 @@ mod tests {
     }
 
     /// The squad-AI and human-AI accessors' rvas, per build.
-    const ACCESSOR_RVA: [(&str, usize, usize); 8] = [
+    const ACCESSOR_RVA: [(&str, usize, usize); 10] = [
         ("gog/2025-12-23", 0x9ae20, 0x9aea0),
         ("steam/2025-12-23", 0x9aeb0, 0x9af30),
         ("gog/2026-09-14", 0xa30f0, 0xa3170),
@@ -172,6 +172,8 @@ mod tests {
         ("steam/2026-09-25", 0xa3180, 0xa3200),
         ("gog/2026-10-07", 0xa30f0, 0xa3170),
         ("steam/2026-10-07", 0xa3180, 0xa3200),
+        ("gog/2026-12-10", 0xa30d0, 0xa3150),
+        ("steam/2026-12-10", 0xa3160, 0xa31e0),
     ];
 
     #[test]

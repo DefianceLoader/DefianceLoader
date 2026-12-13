@@ -4,13 +4,17 @@
 use super::*;
 
 pub(super) static CREATE: AtomicUsize = AtomicUsize::new(0);
-pub(super) static SPAWN_FALLBACK: AtomicUsize = AtomicUsize::new(0);
+/// The original callee of [`sites::SPAWN_GUARD_CALL`], whichever
+/// [`sites::SpawnGuard`] the build has.
+pub(super) static SPAWN_GUARD: AtomicUsize = AtomicUsize::new(0);
 pub(super) type AssignString = unsafe extern "C" fn(usize, usize, usize) -> usize;
+pub(super) type Listed = unsafe extern "C" fn(usize, usize, usize) -> bool;
 
 /// The spawn-menu factory substitutes a default script/species name when the
-/// requested name is absent from its menu list. Existing squads need not belong
-/// to that list. Keep the factory's already-copied requested name for regroup;
-/// all ordinary game spawns still call the original string assignment.
+/// requested name is absent from its menu list ([`sites::SpawnGuard::Fallback`]).
+/// Existing squads need not belong to that list. Keep the factory's
+/// already-copied requested name for regroup; all ordinary game spawns still
+/// call the original string assignment.
 pub(super) unsafe extern "C" fn keep_requested_species(
     dst: usize,
     src: usize,
@@ -23,9 +27,29 @@ pub(super) unsafe extern "C" fn keep_requested_species(
         );
         dst
     } else {
-        std::mem::transmute::<usize, AssignString>(SPAWN_FALLBACK.load(Ordering::Relaxed))(
+        std::mem::transmute::<usize, AssignString>(SPAWN_GUARD.load(Ordering::Relaxed))(
             dst, src, len,
         )
+    }
+}
+
+/// The spawn-menu factory spawns nothing when the requested name is absent
+/// from its menu list ([`sites::SpawnGuard::Listed`]). Existing squads need not
+/// belong to that list, so for regroup the name counts as listed; all ordinary
+/// game spawns still call the original lookup.
+pub(super) unsafe extern "C" fn list_requested_species(
+    world: usize,
+    list: usize,
+    name: usize,
+) -> bool {
+    if CONTEXT.with(|p| p.borrow().is_some()) {
+        log(
+            LOG_DEBUG,
+            "regroup factory: accepted requested squad type absent from the menu list",
+        );
+        true
+    } else {
+        std::mem::transmute::<usize, Listed>(SPAWN_GUARD.load(Ordering::Relaxed))(world, list, name)
     }
 }
 pub(super) static WIRE: AtomicUsize = AtomicUsize::new(0);

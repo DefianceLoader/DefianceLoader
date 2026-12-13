@@ -21,7 +21,7 @@ first, so the first-listed applies last and wins. The plugin is single-player
 only and requires a restart for configuration changes.
 
 Supported builds: those that ship `galileo.dll` with both table provider
-dispatchers (GOG 2026-09-25, GOG and Steam 2026-10-07). On another build the
+dispatchers (GOG 2026-09-25, GOG and Steam 2026-10-07 and 2026-12-10). On another build the
 plugin logs `not a supported build` and changes nothing.
 
 ## Writing a patch

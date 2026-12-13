@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-table-merge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "defiance-api",
  "defiance-build-support",

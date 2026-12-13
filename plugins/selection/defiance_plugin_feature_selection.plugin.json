@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.selection",
   "dll": "defiance_plugin_feature_selection.dll",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "abi": 5,
   "patch_contract": true,
   "group": "infantry",

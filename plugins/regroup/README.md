@@ -66,8 +66,8 @@ directory (normally `Game/DefianceLoader/plugins/`):
 
 Update Core along with regroup; keep selection and the other feature DLLs.
 This add-on requires the current ABI 5 loader and individual-selection plugin.
-It supports the GOG and Steam releases of 2025-12-23, of September 2026 and
-of 2026-10-07; on
+It supports the GOG and Steam releases of 2025-12-23, of September 2026, of
+2026-10-07 and of 2026-12-10; on
 a build where its code does not match, it logs a warning and installs nothing.
 It adds ten owned hooks and does not modify game files on disk.
 
@@ -233,7 +233,8 @@ at increased limits remains unverified.
 ## Constructor failure fix
 
 This build keeps the requested existing squad species when the native spawn-menu
-factory would otherwise replace an unlisted species with a default type. The
+factory would otherwise replace an unlisted species with a default type, or, on
+game builds from November 2026, refuse it. The
 change is scoped to regroup/restore creation; ordinary game spawns retain their
 original behavior. Species and world checks remain mandatory.
 

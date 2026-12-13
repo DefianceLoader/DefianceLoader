@@ -51,13 +51,16 @@ mod tests {
     use defiance_core::sites::{reference, BUILDS};
 
     /// The rvas the per-build hash table held before the plugin resolved its
-    /// site, in [`BUILDS`] order.
-    const TABLE: [usize; 8] = [
-        0x124be0, 0x124c70, 0x12fd30, 0x12fdc0, 0x12fd30, 0x12fdc0, 0x12fd30, 0x12fdc0,
+    /// site, in [`BUILDS`] order; the 2026-12-10 rows postdate that table and
+    /// hold where this resolver finds the callback.
+    const TABLE: [usize; 10] = [
+        0x124be0, 0x124c70, 0x12fd30, 0x12fdc0, 0x12fd30, 0x12fdc0, 0x12fd30, 0x12fdc0, 0x12fd10,
+        0x12fda0,
     ];
 
     #[test]
     fn the_callback_resolves_where_the_build_table_had_it() {
+        assert_eq!(TABLE.len(), BUILDS.len());
         for (build, expected) in BUILDS.iter().zip(TABLE) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");

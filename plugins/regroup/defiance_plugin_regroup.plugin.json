@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.regroup",
   "dll": "defiance_plugin_regroup.dll",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "abi": 5,
   "patch_contract": true,
   "group": "infantry",

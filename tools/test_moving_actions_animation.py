@@ -46,6 +46,10 @@ PROFILES = {
                        (0x2C4240, 0x43A2F0, 0x43A4F0), 0x136880, 0x731090, 0x731320, 0x2C4730),
     "steam-2026-10-07": ("fdb1d3bb7fdd0a47ac1b8a530cf0ee302fa2a96cc7283972504b0aa41ab2336f",
                          (0x2C42D0, 0x43A380, 0x43A580), 0x136910, 0x731128, 0x7313C8, 0x2C47C0),
+    "gog-2026-12-10": ("b86fa7d993d03231cdf4c81c86fd6a52dc21d0b8e104bdee6b495eb80e3bd6a9",
+                       (0x2C4270, 0x43A400, 0x43A600), 0x136860, 0x7310D0, 0x731360, 0x2C4760),
+    "steam-2026-12-10": ("004485625ec6db107ea86c9a572e2c26ff863f5a8efd018b1c33cf3e25234caa",
+                         (0x2C4300, 0x43A490, 0x43A690), 0x1368F0, 0x7310D0, 0x731360, 0x2C47F0),
 }
 BUILD_NAME = os.environ.get("MOVING_ACTIONS_ANIMATION_BUILD", "steam-2026-09-25")
 check(BUILD_NAME in PROFILES, f"unsupported test build: {BUILD_NAME}")

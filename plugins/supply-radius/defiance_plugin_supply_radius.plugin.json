@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.supply-radius",
   "dll": "defiance_plugin_supply_radius.dll",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "abi": 5,
   "group": "gameplay",
   "hot_reload": false,

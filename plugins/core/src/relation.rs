@@ -247,7 +247,7 @@ mod tests {
     }
 
     /// The `LogicUtilsImpl` slot holding the player's-own query, per build.
-    const OWN_SLOT: [(&str, usize); 8] = [
+    const OWN_SLOT: [(&str, usize); 10] = [
         ("gog/2025-12-23", 195),
         ("steam/2025-12-23", 195),
         ("gog/2026-09-14", 196),
@@ -256,6 +256,8 @@ mod tests {
         ("steam/2026-09-25", 196),
         ("gog/2026-10-07", 196),
         ("steam/2026-10-07", 196),
+        ("gog/2026-12-10", 197),
+        ("steam/2026-12-10", 197),
     ];
 
     fn own_slot(image: &Image) -> usize {

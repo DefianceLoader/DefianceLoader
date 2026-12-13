@@ -274,16 +274,19 @@ mod tests {
     use super::*;
     use defiance_core::sites::{reference, BUILDS};
 
-    const STOP_RVAS: [usize; 8] = [
-        0x466c60, 0x466cf0, 0x4796b0, 0x479740, 0x479cf0, 0x479d80, 0x47d2a0, 0x47d330,
+    const STOP_RVAS: [usize; 10] = [
+        0x466c60, 0x466cf0, 0x4796b0, 0x479740, 0x479cf0, 0x479d80, 0x47d2a0, 0x47d330, 0x47d3b0,
+        0x47d440,
     ];
 
-    const SIT_ON_LAND_RVAS: [usize; 8] = [
-        0xf6730, 0xf67c0, 0xfd1a0, 0xfd230, 0xfd1a0, 0xfd230, 0xfd1a0, 0xfd230,
+    const SIT_ON_LAND_RVAS: [usize; 10] = [
+        0xf6730, 0xf67c0, 0xfd1a0, 0xfd230, 0xfd1a0, 0xfd230, 0xfd1a0, 0xfd230, 0xfd180, 0xfd210,
     ];
 
     #[test]
     fn resolves_the_stop_factory_on_all_reference_builds() {
+        assert_eq!(STOP_RVAS.len(), BUILDS.len());
+        assert_eq!(SIT_ON_LAND_RVAS.len(), BUILDS.len());
         let mut checked = 0;
         for ((build, expected), sit_on_land) in BUILDS.iter().zip(STOP_RVAS).zip(SIT_ON_LAND_RVAS) {
             let Some(mapped) = reference(build, "logic.dll") else {

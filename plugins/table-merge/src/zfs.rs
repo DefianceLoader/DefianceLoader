@@ -447,10 +447,12 @@ mod tests {
 
     /// The builds that ship zfs.dll in `bin/`, with each class's
     /// `r_open_file` (hdd, zip).
-    const EXPECTED: [(&str, [usize; 2]); 3] = [
+    const EXPECTED: [(&str, [usize; 2]); 5] = [
         ("gog/2026-09-25", [0x6c70, 0x13270]),
         ("gog/2026-10-07", [0x63e0, 0x13bb0]),
         ("steam/2026-10-07", [0x63e0, 0x13bb0]),
+        ("gog/2026-12-10", [0x6ba0, 0x25a50]),
+        ("steam/2026-12-10", [0x6ba0, 0x25a50]),
     ];
 
     #[test]

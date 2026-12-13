@@ -21,9 +21,9 @@ WINDOW = bytes.fromhex(
     "81e7ba65f7ffe91fffffff"
 )
 MENU_RVAS = (0x23f9e4, 0x2442d4, 0x240d04, 0x245624, 0x240d04, 0x245624,
-             0x24dfc4, 0x2528b4)
+             0x24dfc4, 0x2528b4, 0x24e2d4, 0x252bc4)
 POSITION_RVAS = (0xe833e, 0xe83ce, 0xef5ce, 0xef65e,
-                 0xef5ce, 0xef65e, 0xef5ce, 0xef65e)
+                 0xef5ce, 0xef65e, 0xef5ce, 0xef65e, 0xef5ae, 0xef63e)
 PLUGIN_PATH = pathlib.Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else None
 
 
@@ -362,7 +362,7 @@ class DeployedRepairTests(unittest.TestCase):
         cls.plugin = Plugin(PLUGIN_PATH)
 
     def test_compiled_detour_changes_only_existing_repair_permission_while_deployed(self):
-        for build, expected_rva in zip(builds.supported(), MENU_RVAS):
+        for build, expected_rva in zip(builds.supported(), MENU_RVAS, strict=True):
             with self.subTest(build=build.name):
                 build.require()
                 image = Image(build.game)
@@ -389,7 +389,7 @@ class DeployedRepairTests(unittest.TestCase):
                     stock.close()
 
     def test_compiled_resolver_refuses_changed_menu_preimage(self):
-        for build, expected_rva in zip(builds.supported(), MENU_RVAS):
+        for build, expected_rva in zip(builds.supported(), MENU_RVAS, strict=True):
             with self.subTest(build=build.name):
                 build.require()
                 game = Image(build.game)
@@ -405,9 +405,10 @@ class DeployedRepairTests(unittest.TestCase):
                 self.assertEqual(tuple(output), (111, 222, 333))
 
     def test_helicopter_detour_gates_the_native_crew_repair_window(self):
-        native_builds = {"gog-2025-12-23", "gog-2026-10-07", "steam-2026-10-07"}
+        native_builds = {"gog-2025-12-23", "gog-2026-10-07", "steam-2026-10-07",
+                         "gog-2026-12-10", "steam-2026-12-10"}
         found = set()
-        for build, menu_rva in zip(builds.supported(), MENU_RVAS):
+        for build, menu_rva in zip(builds.supported(), MENU_RVAS, strict=True):
             if build.name not in native_builds:
                 continue
             found.add(build.name)
@@ -463,9 +464,10 @@ class DeployedRepairTests(unittest.TestCase):
         self.assertEqual(found, native_builds)
 
     def test_position_detour_handles_null_empty_and_indexed_vectors(self):
-        native_builds = {"gog-2025-12-23", "gog-2026-10-07", "steam-2026-10-07"}
+        native_builds = {"gog-2025-12-23", "gog-2026-10-07", "steam-2026-10-07",
+                         "gog-2026-12-10", "steam-2026-12-10"}
         found = set()
-        for build, site in zip(builds.supported(), POSITION_RVAS):
+        for build, site in zip(builds.supported(), POSITION_RVAS, strict=True):
             if build.name not in native_builds:
                 continue
             found.add(build.name)
@@ -519,7 +521,7 @@ class DeployedRepairTests(unittest.TestCase):
         self.assertEqual(found, native_builds)
 
     def test_compiled_resolver_refuses_changed_position_vector_preimage(self):
-        for build, site in zip(builds.supported(), POSITION_RVAS):
+        for build, site in zip(builds.supported(), POSITION_RVAS, strict=True):
             with self.subTest(build=build.name):
                 build.require()
                 game = Image(build.game)
@@ -542,7 +544,7 @@ class DeployedRepairTests(unittest.TestCase):
                         self.assertEqual(tuple(output), (111, 222, 333))
 
     def test_compiled_resolver_refuses_changed_helicopter_preimage(self):
-        for build, menu_rva in zip(builds.supported(), MENU_RVAS):
+        for build, menu_rva in zip(builds.supported(), MENU_RVAS, strict=True):
             with self.subTest(build=build.name):
                 build.require()
                 game = Image(build.game)

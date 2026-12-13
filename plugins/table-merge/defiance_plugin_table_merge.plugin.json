@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.table-merge",
   "dll": "defiance_plugin_table_merge.dll",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "abi": 5,
   "group": "gameplay",
   "hot_reload": false,

@@ -1,0 +1,88 @@
+{
+ "unit_schema": 1,
+ "name": "preview-weapon-game",
+ "plugin": "preview-weapon",
+ "module": "game.dll",
+ "source_sha256": "cf074576833a48a29721cf9e676ab154ae0e2970580ded3e18be1d67e7ac7114",
+ "unit_bytes": 105,
+ "code_offset": 0,
+ "cells": [],
+ "writes": [
+  {
+   "kind": "jmp",
+   "rva": 2250044,
+   "before": "85c075513883a9000000754d",
+   "tail": "90909090909090",
+   "entry": 21,
+   "label": "preview_primary"
+  },
+  {
+   "kind": "jmp",
+   "rva": 2250120,
+   "before": "4c894d8f4d8be9eb04",
+   "tail": "90909090",
+   "entry": 0,
+   "label": "preview_secondary"
+  },
+  {
+   "kind": "jmp",
+   "rva": 2800304,
+   "before": "488b82b800000048894128",
+   "tail": "909090909090",
+   "entry": 70,
+   "label": "preview_squad"
+  }
+ ],
+ "fixups": [
+  {
+   "kind": "abs64",
+   "target": 2250133,
+   "offset": 59
+  },
+  {
+   "kind": "abs64",
+   "target": 2250056,
+   "offset": 35
+  },
+  {
+   "kind": "abs64",
+   "target": 2800319,
+   "offset": 94
+  }
+ ],
+ "natives": [],
+ "anchors": [],
+ "sites": [
+  {
+   "site_name": "preview_primary",
+   "site_start": 2250044,
+   "site_group": 2249456,
+   "site_pattern": "85c075513883a9000000754d488b83100200004c8b8318020000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "preview_secondary",
+   "site_start": 2250120,
+   "site_group": 2249456,
+   "site_pattern": "4c894d8f4d8be9eb044c894d974883c608493bf60f85????????",
+   "site_offset": 0
+  },
+  {
+   "site_name": "preview_squad",
+   "site_start": 2800304,
+   "site_group": 2799056,
+   "site_pattern": "488b82b8000000488941284883c138493bc875ec4c8b7d68",
+   "site_offset": 0
+  }
+ ],
+ "verified_sha": "",
+ "labels": {
+  "preview_secondary": 0,
+  "preview_secondary_kept": 11,
+  "preview_primary": 21,
+  "preview_primary_store": 46,
+  "preview_loop": 57,
+  "preview_squad": 70,
+  "preview_squad_kept": 88
+ }
+}

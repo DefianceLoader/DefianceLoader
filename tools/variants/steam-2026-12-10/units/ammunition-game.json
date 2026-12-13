@@ -1,0 +1,321 @@
+{
+ "unit_schema": 1,
+ "name": "ammunition-game",
+ "plugin": "ammunition",
+ "module": "game.dll",
+ "source_sha256": "be4321e236bda3aa443d0387a806dcdf3334a9ea82a53fb516d7c09c6c304969",
+ "unit_bytes": 3408,
+ "code_offset": 64,
+ "cells": [
+  {
+   "name": "step",
+   "offset": 0,
+   "bytes": 56
+  }
+ ],
+ "writes": [
+  {
+   "kind": "jmp",
+   "rva": 258843,
+   "before": "4c8bc6488bd5488bcfe857010000",
+   "tail": "909090909090909090",
+   "entry": 64,
+   "label": "ammo_panel"
+  },
+  {
+   "kind": "jmp",
+   "rva": 2435425,
+   "before": "498b4500498bcd",
+   "tail": "9090",
+   "entry": 638,
+   "label": "attack_button"
+  },
+  {
+   "kind": "jmp",
+   "rva": 2985661,
+   "before": "488b0148ffa088000000",
+   "tail": "9090909090",
+   "entry": 1061,
+   "label": "ammo_step_right"
+  },
+  {
+   "kind": "jmp",
+   "rva": 2985691,
+   "before": "488b0148ff6078",
+   "tail": "9090",
+   "entry": 1053,
+   "label": "ammo_step_left"
+  },
+  {
+   "kind": "jmp",
+   "rva": 2985705,
+   "before": "488b0148ffa0d8000000",
+   "tail": "9090909090",
+   "entry": 795,
+   "label": "ammo_step_wheel"
+  },
+  {
+   "kind": "jmp",
+   "rva": 3091037,
+   "before": "41807a18007469",
+   "tail": "9090",
+   "entry": 987,
+   "label": "ammo_wheel_axis"
+  },
+  {
+   "kind": "jmp",
+   "rva": 3402355,
+   "before": "488b01ff9080030000",
+   "tail": "90909090",
+   "entry": 500,
+   "label": "attack_recipient"
+  }
+ ],
+ "fixups": [
+  {
+   "kind": "abs64",
+   "target": 258857,
+   "offset": 489
+  },
+  {
+   "kind": "abs64",
+   "target": 259200,
+   "offset": 200
+  },
+  {
+   "kind": "abs64",
+   "target": 260784,
+   "offset": 469
+  },
+  {
+   "kind": "abs64",
+   "target": 3021056,
+   "offset": 448
+  },
+  {
+   "kind": "abs64",
+   "target": 2987072,
+   "offset": 277
+  },
+  {
+   "kind": "abs64",
+   "target": 3402364,
+   "offset": 627
+  },
+  {
+   "kind": "abs64",
+   "target": 2435519,
+   "offset": 784
+  },
+  {
+   "kind": "abs64",
+   "target": 261488,
+   "offset": 800
+  },
+  {
+   "kind": "abs64",
+   "target": 261488,
+   "offset": 1072
+  },
+  {
+   "kind": "abs64",
+   "target": 265520,
+   "offset": 1417
+  },
+  {
+   "kind": "export",
+   "dll": "user32.dll",
+   "name": "GetAsyncKeyState",
+   "offset": 1256
+  }
+ ],
+ "natives": [],
+ "anchors": [],
+ "sites": [
+  {
+   "site_name": "ammo_panel",
+   "site_start": 258843,
+   "site_group": 258038,
+   "site_pattern": "4c8bc6488bd5488bcfe8????????eb0b488bd5488bcfe8????????",
+   "site_offset": 0
+  },
+  {
+   "site_name": "attack_recipient",
+   "site_start": 3402355,
+   "site_group": 3402265,
+   "site_pattern": "488b01ff908003000084c00f84????????80be5401000000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "attack_button",
+   "site_start": 2435425,
+   "site_group": 2432560,
+   "site_pattern": "498b4500498bcdff90c80100004885c07449498b4500498bcdff90c8010000488b10488bc8ff5248488b4808483908742a498b45004533c0baffe7ffff498bcdff90a803000084c07411498b4500498bcdff908803000084c0750383e7fd",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_step_right",
+   "site_start": 2985661,
+   "site_group": 2985661,
+   "site_pattern": "488b0148ffa088000000488b0148ffa080000000488b0148ffa098000000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_step_left",
+   "site_start": 2985691,
+   "site_group": 2985691,
+   "site_pattern": "488b0148ff6078488b0148ff6070488b0148ffa0d8000000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_step_wheel",
+   "site_start": 2985705,
+   "site_group": 2985705,
+   "site_pattern": "488b0148ffa0d80000000587fbffff83f808776f4c8d1d????????",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_wheel_axis",
+   "site_start": 3091037,
+   "site_group": 3091037,
+   "site_pattern": "41807a1800746949c1e910b889888888410fbfc9f7e903d1",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_fill_slot",
+   "site_start": 259200,
+   "site_group": 259200,
+   "site_pattern": "48895c241048897424185557415441564157488dac2460ffffff4881eca0010000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_hide_slot",
+   "site_start": 260784,
+   "site_group": 260784,
+   "site_pattern": "48895c24084889742410574883ec204869f2b80000004803f1488bbe08020000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_label_text",
+   "site_start": 3021056,
+   "site_group": 3021056,
+   "site_pattern": "48895c240848896c24104889742418574883ec2048837a1810488db9a8010000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_progress_refresh",
+   "site_start": 2987072,
+   "site_group": 2987072,
+   "site_pattern": "48895c2418488974242055574156488d6c24b94881ec90000000488bf94883b9a001000000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_menu_hover",
+   "site_start": 261488,
+   "site_group": 261488,
+   "site_pattern": "48895c2408574883ec20488b8158010000488bda488bf9483b50380f84????????",
+   "site_offset": 0
+  },
+  {
+   "site_name": "ammo_menu_entity",
+   "site_start": 265520,
+   "site_group": 265520,
+   "site_pattern": "48895c2408574883ec20488b8148010000488bf9488b084885c97460488b4910",
+   "site_offset": 0
+  }
+ ],
+ "verified_sha": "",
+ "labels": {
+  "ammo_panel": 64,
+  "ammo_panel_reload_shown": 288,
+  "ammo_panel_slot": 317,
+  "ammo_panel_count": 356,
+  "ammo_panel_total": 400,
+  "ammo_panel_hide": 461,
+  "ammo_panel_done": 480,
+  "attack_recipient": 500,
+  "attack_recipient_yes": 619,
+  "attack_recipient_done": 621,
+  "attack_button": 638,
+  "attack_button_next": 653,
+  "attack_button_none": 770,
+  "attack_button_done": 775,
+  "ammo_step_wheel": 795,
+  "ammo_step_wheel_same": 878,
+  "ammo_step_wheel_step": 910,
+  "ammo_step_wheel_done": 921,
+  "ammo_step_wheel_native": 929,
+  "ammo_step_unzoom": 935,
+  "ammo_step_unzoom_clear": 978,
+  "ammo_step_unzoom_done": 986,
+  "ammo_wheel_axis": 987,
+  "ammo_wheel_axis_done": 1052,
+  "ammo_step_left": 1053,
+  "ammo_step_right": 1061,
+  "ammo_step_click": 1067,
+  "ammo_step_click_held": 1118,
+  "ammo_step_click_done": 1183,
+  "ammo_step_click_release": 1191,
+  "ammo_step_click_native": 1220,
+  "ammo_step_click_native_right": 1228,
+  "ammo_step_modifier": 1234,
+  "ammo_step_modifier_done": 1274,
+  "ammo_step": 1279,
+  "step_card": 1356,
+  "step_card_found": 1406,
+  "step_single_squad": 1505,
+  "step_count": 1695,
+  "step_counted": 1729,
+  "step_subset": 1735,
+  "step_user": 1756,
+  "step_user_guns": 1788,
+  "step_user_state": 1842,
+  "step_user_down": 1865,
+  "step_apply": 1881,
+  "step_pin": 1909,
+  "step_pin_store": 1940,
+  "step_refresh": 1965,
+  "step_done": 1983,
+  "step_exit": 1985,
+  "ammo_step_alone": 2002,
+  "alone_next": 2095,
+  "alone_other": 2218,
+  "alone_done": 2256,
+  "ammo_step_release": 2266,
+  "release_gunner": 2300,
+  "release_gun": 2348,
+  "release_done": 2405,
+  "ammo_ui_number": 2420,
+  "ui_number_digit": 2434,
+  "ui_number_copy": 2451,
+  "ammo_ui_usable": 2478,
+  "ammo_ui_state": 2483,
+  "ui_query": 2489,
+  "ui_query_weapon": 2569,
+  "ui_count_members": 2658,
+  "ui_counted_members": 2692,
+  "ui_have_subset": 2698,
+  "ui_find_user": 2701,
+  "ui_check_guns": 2737,
+  "ui_member_state": 2805,
+  "ui_member_off": 2849,
+  "ui_merge_state": 2854,
+  "ui_usable_yes": 2863,
+  "ui_shared_off": 2900,
+  "ui_usable_no": 2907,
+  "ui_share_mean": 2926,
+  "ui_share_done": 2947,
+  "ui_usable_done": 2951,
+  "ammo_ui_next": 2984,
+  "ui_next_done": 3048,
+  "ammo_ui_has_weapon": 3053,
+  "ui_next_gunner": 3087,
+  "ui_next_gun": 3135,
+  "ui_has_no": 3189,
+  "ui_has_done": 3191,
+  "ammo_ui_ready": 3206,
+  "ui_ready_gunner": 3248,
+  "ui_ready_gun": 3300,
+  "ui_ready_done": 3387
+ }
+}

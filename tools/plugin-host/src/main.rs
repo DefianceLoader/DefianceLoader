@@ -245,8 +245,11 @@ fn prepare_inspection_module(base: *mut u8) {
             module[at + i] = byte.unwrap_or(0);
         }
     }
-    for (at, bytes) in LABEL_SLOTS {
-        module[0x400 + at..0x400 + at + bytes.len()].copy_from_slice(bytes);
+    let own: u32 = 0x628;
+    module[0x400 + LABEL_OWN_AT..0x400 + LABEL_OWN_AT + 4].copy_from_slice(&own.to_le_bytes());
+    for (at, opcode, distance) in LABEL_QUERIES {
+        let bytes = label_query(opcode, own, distance);
+        module[0x400 + at..0x400 + at + bytes.len()].copy_from_slice(&bytes);
     }
 }
 

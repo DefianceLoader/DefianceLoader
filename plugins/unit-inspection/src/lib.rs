@@ -55,8 +55,8 @@
 //! The five sites are found by signature in `game.dll`'s bytes from before any
 //! hook ([`sites`]) before anything is hooked; when one does not match exactly
 //! once, the plugin logs a warning and changes nothing. The panel offsets are
-//! the 2026 builds'; the relation label's function differs in the 2025 builds,
-//! which do not resolve. Vehicles and platforms need nothing of
+//! the 2026 builds'; the 2025 builds' relation label asks an older
+//! `LogicUtilsImpl` vtable, so they do not resolve. Vehicles and platforms need nothing of
 //! their own: the ammo refresh asks the same ownership question for any shown
 //! unit, and the click gate applies to them too. Not multiplayer-safe: the
 //! ally toggles change another player's units.

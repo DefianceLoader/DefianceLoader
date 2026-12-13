@@ -246,15 +246,15 @@ cover the reference build and the newest build of each store.
 | `logic` | `0x4690eb..0x4690f0` | byte patch | `defiance.vehicle-special-fire` |
 | `logic` | `0x513c9a..0x513c9f` | call site | `defiance.regroup` |
 
-## gog-2026-10-07
+## gog-2026-12-10
 
 298 spans from 29 plugins.
 
 | Module | Range | Kind | Plugin |
 |---|---|---|---|
-| `galileo` | `0x22320..0x22325` | function | `defiance.core` |
-| `galileo` | `0x29090..0x290a0` | function | `defiance.table-merge` |
-| `galileo` | `0x2a7e0..0x2a7f0` | function | `defiance.table-merge` |
+| `galileo` | `0x23680..0x23685` | function | `defiance.core` |
+| `galileo` | `0x2def0..0x2df00` | function | `defiance.table-merge` |
+| `galileo` | `0x2f820..0x2f830` | function | `defiance.table-merge` |
 | `game` | `0x1ae10..0x1ae1f` | function | `defiance.ability-groups` |
 | `game` | `0x1cf30..0x1cf3f` | function | `defiance.ability-groups` |
 | `game` | `0x1d000..0x1d010` | function | `defiance.ability-groups` |
@@ -317,249 +317,249 @@ cover the reference build and the newest build of each store.
 | `game` | `0x40b73..0x40b7a` | byte patch | `defiance.expanded-ammo-menu` |
 | `game` | `0x40ba5..0x40bac` | byte patch | `defiance.expanded-ammo-menu` |
 | `game` | `0x40ca1..0x40ca8` | byte patch | `defiance.expanded-ammo-menu` |
-| `game` | `0x1c03b0..0x1c03b5` | function | `defiance.core` |
-| `game` | `0x1df2c0..0x1df2d0` | function | `defiance.regroup` |
-| `game` | `0x202f90..0x202f9a` | byte patch | `defiance.selection` |
-| `game` | `0x203100..0x20310a` | byte patch | `defiance.selection` |
-| `game` | `0x225144..0x22514b` | byte patch | `defiance.selection` |
-| `game` | `0x22523c..0x225248` | byte patch | `defiance.preview-weapon` |
-| `game` | `0x225288..0x225291` | byte patch | `defiance.preview-weapon` |
-| `game` | `0x24abc0..0x24abd0` | function | `defiance.ability-groups` |
-| `game` | `0x24dcbe..0x24dcc4` | function | `defiance.deployed-repair` |
-| `game` | `0x24dd61..0x24dd68` | byte patch | `defiance.ammunition` |
-| `game` | `0x24ddbf..0x24ddc6` | function | `defiance.vehicle-special-fire` |
-| `game` | `0x24dfc4..0x24dfca` | function | `defiance.deployed-repair` |
-| `game` | `0x2a9c30..0x2a9c46` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2ab720..0x2ab72b` | byte patch | `defiance.preview-weapon` |
-| `game` | `0x2ad670..0x2ad685` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2af2b0..0x2af2c5` | function | `defiance.core` |
-| `game` | `0x2b3960..0x2b3976` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2b46d0..0x2b46e5` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2bf740..0x2bf74f` | function | `defiance.ability-groups` |
-| `game` | `0x2d389d..0x2d38a7` | byte patch | `defiance.ammunition` |
-| `game` | `0x2d38bb..0x2d38c2` | byte patch | `defiance.ammunition` |
-| `game` | `0x2d38c9..0x2d38d3` | byte patch | `defiance.ammunition` |
-| `game` | `0x2d6c10..0x2d6c28` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2ec6e0..0x2ec6ef` | function | `defiance.regroup` |
-| `game` | `0x2ed1fd..0x2ed204` | byte patch | `defiance.ammunition` |
-| `game` | `0x32cb70..0x32cb76` | byte patch | `defiance.selection` |
-| `game` | `0x335d10..0x335d19` | function | `defiance.cover-markers` |
-| `game` | `0x3380b3..0x3380bc` | byte patch | `defiance.ammunition` |
-| `game` | `0x341a30..0x341a3a` | function | `defiance.cover-markers` |
-| `game` | `0x341f20..0x341f25` | function | `defiance.cover-markers` |
-| `game` | `0x342fab..0x342fb0` | byte patch | `defiance.selection` |
-| `game` | `0x342fdc..0x342fe4` | byte patch | `defiance.selection` |
-| `game` | `0x344fc0..0x344fc5` | function | `defiance.cover-markers` |
-| `game` | `0x347dad..0x347db3` | function | `defiance.legion-vehicle-hacking` |
-| `game` | `0x347dc5..0x347dc7` | byte patch | `defiance.legion-vehicle-hacking` |
-| `game` | `0x351918..0x35191e` | function | `defiance.unit-inspection` |
-| `game` | `0x357ff0..0x357ff5` | function | `defiance.core` |
-| `game` | `0x358380..0x35838a` | function | `defiance.cover-markers` |
-| `game` | `0x3583c0..0x3583c5` | function | `defiance.core` |
-| `game` | `0x3597c4..0x3597d8` | byte patch | `defiance.selection` |
-| `game` | `0x35cb06..0x35cb0c` | byte patch | `defiance.selection` |
-| `game` | `0x35cba6..0x35cbab` | byte patch | `defiance.selection` |
-| `game` | `0x35daf6..0x35dafb` | byte patch | `defiance.expanded-ammo-menu` |
-| `game` | `0x3638e6..0x3638ed` | byte patch | `defiance.selection` |
-| `game` | `0x374f0c..0x374f14` | byte patch | `defiance.selection` |
-| `game` | `0x375130..0x375135` | function | `defiance.unit-inspection` |
-| `game` | `0x375607..0x375610` | byte patch | `defiance.selection` |
-| `game` | `0x4c81a9..0x4c81ae` | byte patch | `defiance.expanded-ammo-menu` |
-| `game` | `0x529d40..0x529d48` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x529d48..0x529d50` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x52a1a8..0x52a1b0` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x52a1b0..0x52a1b8` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x52a4f8..0x52a500` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x52a500..0x52a508` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x52bb88..0x52bb90` | byte patch | `defiance.squad-management-scroll` |
-| `logic` | `0x47f63..0x47f71` | byte patch | `defiance.garrison` |
-| `logic` | `0x653d5..0x653db` | byte patch | `defiance.garrison` |
-| `logic` | `0x657b6..0x657bb` | byte patch | `defiance.garrison` |
-| `logic` | `0x85717..0x8571d` | function | `defiance.legion-vehicle-hacking` |
-| `logic` | `0x9e8d0..0x9e8d5` | function | `defiance.moving-grenades` |
-| `logic` | `0xaeead..0xaeeb2` | byte patch | `defiance.garrison` |
-| `logic` | `0xb3093..0xb3098` | byte patch | `defiance.garrison` |
-| `logic` | `0xce58a..0xce590` | byte patch | `defiance.garrison` |
-| `logic` | `0xd8326..0xd832d` | byte patch | `defiance.posture` |
-| `logic` | `0xd93e0..0xd93e5` | function | `defiance.moving-grenades` |
-| `logic` | `0xd9db9..0xd9dc0` | byte patch | `defiance.posture` |
-| `logic` | `0xe82a0..0xe82a5` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0xed500..0xed50f` | function | `defiance.deployed-repair` |
-| `logic` | `0xef5ce..0xef5dc` | function | `defiance.deployed-repair` |
-| `logic` | `0xfb150..0xfb161` | function | `defiance.deployed-repair` |
-| `logic` | `0xfd1a0..0xfd1af` | function | `defiance.deployed-repair` |
-| `logic` | `0x1031c0..0x1031c5` | function | `defiance.moving-grenades` |
-| `logic` | `0x1052a3..0x1052a9` | byte patch | `defiance.garrison` |
-| `logic` | `0x1059e3..0x1059e9` | byte patch | `defiance.garrison` |
-| `logic` | `0x105d09..0x105d0e` | byte patch | `defiance.garrison` |
-| `logic` | `0x10e147..0x10e14d` | byte patch | `defiance.garrison` |
-| `logic` | `0x10e296..0x10e29d` | byte patch | `defiance.garrison` |
-| `logic` | `0x10e7c0..0x10e7c7` | byte patch | `defiance.garrison` |
-| `logic` | `0x10f17d..0x10f182` | call site | `defiance.cover-markers` |
-| `logic` | `0x111010..0x111015` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x111d6f..0x111d74` | byte patch | `defiance.garrison` |
-| `logic` | `0x111f3b..0x111f40` | byte patch | `defiance.garrison` |
-| `logic` | `0x112600..0x112605` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x1174e3..0x1174e9` | byte patch | `defiance.posture` |
-| `logic` | `0x1174f3..0x1174f9` | byte patch | `defiance.posture` |
-| `logic` | `0x1175d6..0x1175dd` | byte patch | `defiance.garrison` |
-| `logic` | `0x118360..0x118370` | function | `defiance.regroup` |
-| `logic` | `0x118cd0..0x118cd6` | byte patch | `defiance.posture` |
-| `logic` | `0x1196b8..0x1196c7` | byte patch | `defiance.garrison` |
-| `logic` | `0x120470..0x120475` | function | `defiance.supply-radius` |
-| `logic` | `0x120610..0x120615` | function | `defiance.supply-radius` |
-| `logic` | `0x120cea..0x120cf1` | byte patch | `defiance.ammunition` |
-| `logic` | `0x120e90..0x120e96` | byte patch | `defiance.ammunition` |
-| `logic` | `0x120ec9..0x120ed3` | byte patch | `defiance.ammunition` |
-| `logic` | `0x1216d0..0x1216d5` | function | `defiance.weapon-drops` |
-| `logic` | `0x1217a0..0x1217a5` | function | `defiance.weapon-drops` |
-| `logic` | `0x121e90..0x121e95` | function | `defiance.weapon-drops` |
-| `logic` | `0x129570..0x129575` | byte patch | `defiance.ammunition` |
-| `logic` | `0x129850..0x129856` | byte patch | `defiance.ammunition` |
-| `logic` | `0x12fd30..0x12fd3a` | function | `defiance.vehicle-arrival` |
-| `logic` | `0x1cd550..0x1cd557` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x1e6730..0x1e6735` | byte patch | `defiance.selection` |
-| `logic` | `0x211bb9..0x211bbf` | byte patch | `defiance.selection` |
-| `logic` | `0x211f10..0x211f1e` | byte patch | `defiance.selection` |
-| `logic` | `0x211f50..0x211f5a` | byte patch | `defiance.selection` |
-| `logic` | `0x26afe1..0x26afe9` | byte patch | `defiance.ammunition` |
-| `logic` | `0x26b12b..0x26b133` | byte patch | `defiance.ammunition` |
-| `logic` | `0x295f00..0x295f07` | byte patch | `defiance.ammunition` |
+| `game` | `0x1c06b0..0x1c06b5` | function | `defiance.core` |
+| `game` | `0x1df5c0..0x1df5d0` | function | `defiance.regroup` |
+| `game` | `0x203290..0x20329a` | byte patch | `defiance.selection` |
+| `game` | `0x203400..0x20340a` | byte patch | `defiance.selection` |
+| `game` | `0x225444..0x22544b` | byte patch | `defiance.selection` |
+| `game` | `0x22553c..0x225548` | byte patch | `defiance.preview-weapon` |
+| `game` | `0x225588..0x225591` | byte patch | `defiance.preview-weapon` |
+| `game` | `0x24aed0..0x24aee0` | function | `defiance.ability-groups` |
+| `game` | `0x24dfce..0x24dfd4` | function | `defiance.deployed-repair` |
+| `game` | `0x24e071..0x24e078` | byte patch | `defiance.ammunition` |
+| `game` | `0x24e0cf..0x24e0d6` | function | `defiance.vehicle-special-fire` |
+| `game` | `0x24e2d4..0x24e2da` | function | `defiance.deployed-repair` |
+| `game` | `0x2a9fc0..0x2a9fd6` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2abab0..0x2ababb` | byte patch | `defiance.preview-weapon` |
+| `game` | `0x2ada00..0x2ada15` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2af640..0x2af655` | function | `defiance.core` |
+| `game` | `0x2b3cf0..0x2b3d06` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2b4a60..0x2b4a75` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2bfad0..0x2bfadf` | function | `defiance.ability-groups` |
+| `game` | `0x2d3b3d..0x2d3b47` | byte patch | `defiance.ammunition` |
+| `game` | `0x2d3b5b..0x2d3b62` | byte patch | `defiance.ammunition` |
+| `game` | `0x2d3b69..0x2d3b73` | byte patch | `defiance.ammunition` |
+| `game` | `0x2d6ec0..0x2d6ed8` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2ecc00..0x2ecc0f` | function | `defiance.regroup` |
+| `game` | `0x2ed71d..0x2ed724` | byte patch | `defiance.ammunition` |
+| `game` | `0x32d090..0x32d096` | byte patch | `defiance.selection` |
+| `game` | `0x336230..0x336239` | function | `defiance.cover-markers` |
+| `game` | `0x3385d3..0x3385dc` | byte patch | `defiance.ammunition` |
+| `game` | `0x341f50..0x341f5a` | function | `defiance.cover-markers` |
+| `game` | `0x342440..0x342445` | function | `defiance.cover-markers` |
+| `game` | `0x3434cb..0x3434d0` | byte patch | `defiance.selection` |
+| `game` | `0x3434fc..0x343504` | byte patch | `defiance.selection` |
+| `game` | `0x3454e0..0x3454e5` | function | `defiance.cover-markers` |
+| `game` | `0x3482cd..0x3482d3` | function | `defiance.legion-vehicle-hacking` |
+| `game` | `0x3482e5..0x3482e7` | byte patch | `defiance.legion-vehicle-hacking` |
+| `game` | `0x351e38..0x351e3e` | function | `defiance.unit-inspection` |
+| `game` | `0x358510..0x358515` | function | `defiance.core` |
+| `game` | `0x3588a0..0x3588aa` | function | `defiance.cover-markers` |
+| `game` | `0x3588e0..0x3588e5` | function | `defiance.core` |
+| `game` | `0x359ce4..0x359cf8` | byte patch | `defiance.selection` |
+| `game` | `0x35d026..0x35d02c` | byte patch | `defiance.selection` |
+| `game` | `0x35d0c6..0x35d0cb` | byte patch | `defiance.selection` |
+| `game` | `0x35e016..0x35e01b` | byte patch | `defiance.expanded-ammo-menu` |
+| `game` | `0x363e06..0x363e0d` | byte patch | `defiance.selection` |
+| `game` | `0x37542c..0x375434` | byte patch | `defiance.selection` |
+| `game` | `0x375650..0x375655` | function | `defiance.unit-inspection` |
+| `game` | `0x375b27..0x375b30` | byte patch | `defiance.selection` |
+| `game` | `0x4c8629..0x4c862e` | byte patch | `defiance.expanded-ammo-menu` |
+| `game` | `0x52ad08..0x52ad10` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x52ad10..0x52ad18` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x52b1a8..0x52b1b0` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x52b1b0..0x52b1b8` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x52b4c8..0x52b4d0` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x52b4d0..0x52b4d8` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x52cb58..0x52cb60` | byte patch | `defiance.squad-management-scroll` |
+| `logic` | `0x47f43..0x47f51` | byte patch | `defiance.garrison` |
+| `logic` | `0x653b5..0x653bb` | byte patch | `defiance.garrison` |
+| `logic` | `0x65796..0x6579b` | byte patch | `defiance.garrison` |
+| `logic` | `0x856f7..0x856fd` | function | `defiance.legion-vehicle-hacking` |
+| `logic` | `0x9e8b0..0x9e8b5` | function | `defiance.moving-grenades` |
+| `logic` | `0xaee8d..0xaee92` | byte patch | `defiance.garrison` |
+| `logic` | `0xb3073..0xb3078` | byte patch | `defiance.garrison` |
+| `logic` | `0xce56a..0xce570` | byte patch | `defiance.garrison` |
+| `logic` | `0xd8306..0xd830d` | byte patch | `defiance.posture` |
+| `logic` | `0xd93c0..0xd93c5` | function | `defiance.moving-grenades` |
+| `logic` | `0xd9d99..0xd9da0` | byte patch | `defiance.posture` |
+| `logic` | `0xe8280..0xe8285` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0xed4e0..0xed4ef` | function | `defiance.deployed-repair` |
+| `logic` | `0xef5ae..0xef5bc` | function | `defiance.deployed-repair` |
+| `logic` | `0xfb130..0xfb141` | function | `defiance.deployed-repair` |
+| `logic` | `0xfd180..0xfd18f` | function | `defiance.deployed-repair` |
+| `logic` | `0x1031a0..0x1031a5` | function | `defiance.moving-grenades` |
+| `logic` | `0x105283..0x105289` | byte patch | `defiance.garrison` |
+| `logic` | `0x1059c3..0x1059c9` | byte patch | `defiance.garrison` |
+| `logic` | `0x105ce9..0x105cee` | byte patch | `defiance.garrison` |
+| `logic` | `0x10e127..0x10e12d` | byte patch | `defiance.garrison` |
+| `logic` | `0x10e276..0x10e27d` | byte patch | `defiance.garrison` |
+| `logic` | `0x10e7a0..0x10e7a7` | byte patch | `defiance.garrison` |
+| `logic` | `0x10f15d..0x10f162` | call site | `defiance.cover-markers` |
+| `logic` | `0x110ff0..0x110ff5` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x111d4f..0x111d54` | byte patch | `defiance.garrison` |
+| `logic` | `0x111f1b..0x111f20` | byte patch | `defiance.garrison` |
+| `logic` | `0x1125e0..0x1125e5` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x1174c3..0x1174c9` | byte patch | `defiance.posture` |
+| `logic` | `0x1174d3..0x1174d9` | byte patch | `defiance.posture` |
+| `logic` | `0x1175b6..0x1175bd` | byte patch | `defiance.garrison` |
+| `logic` | `0x118340..0x118350` | function | `defiance.regroup` |
+| `logic` | `0x118cb0..0x118cb6` | byte patch | `defiance.posture` |
+| `logic` | `0x119698..0x1196a7` | byte patch | `defiance.garrison` |
+| `logic` | `0x120450..0x120455` | function | `defiance.supply-radius` |
+| `logic` | `0x1205f0..0x1205f5` | function | `defiance.supply-radius` |
+| `logic` | `0x120cca..0x120cd1` | byte patch | `defiance.ammunition` |
+| `logic` | `0x120e70..0x120e76` | byte patch | `defiance.ammunition` |
+| `logic` | `0x120ea9..0x120eb3` | byte patch | `defiance.ammunition` |
+| `logic` | `0x1216b0..0x1216b5` | function | `defiance.weapon-drops` |
+| `logic` | `0x121780..0x121785` | function | `defiance.weapon-drops` |
+| `logic` | `0x121e70..0x121e75` | function | `defiance.weapon-drops` |
+| `logic` | `0x129550..0x129555` | byte patch | `defiance.ammunition` |
+| `logic` | `0x129830..0x129836` | byte patch | `defiance.ammunition` |
+| `logic` | `0x12fd10..0x12fd1a` | function | `defiance.vehicle-arrival` |
+| `logic` | `0x1cd580..0x1cd587` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x1e6760..0x1e6765` | byte patch | `defiance.selection` |
+| `logic` | `0x211be9..0x211bef` | byte patch | `defiance.selection` |
+| `logic` | `0x211f40..0x211f4e` | byte patch | `defiance.selection` |
+| `logic` | `0x211f80..0x211f8a` | byte patch | `defiance.selection` |
+| `logic` | `0x26b011..0x26b019` | byte patch | `defiance.ammunition` |
+| `logic` | `0x26b15b..0x26b163` | byte patch | `defiance.ammunition` |
 | `logic` | `0x295f30..0x295f37` | byte patch | `defiance.ammunition` |
-| `logic` | `0x295f50..0x295f57` | byte patch | `defiance.ammunition` |
-| `logic` | `0x295f60..0x295f66` | byte patch | `defiance.ammunition` |
-| `logic` | `0x298dd0..0x298dd5` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2990aa..0x2990af` | byte patch | `defiance.ammunition` |
-| `logic` | `0x29920d..0x299212` | byte patch | `defiance.ammunition` |
-| `logic` | `0x2994cc..0x2994d1` | byte patch | `defiance.ammunition` |
-| `logic` | `0x299607..0x29960c` | byte patch | `defiance.ammunition` |
-| `logic` | `0x299666..0x29966b` | byte patch | `defiance.ammunition` |
-| `logic` | `0x299a33..0x299a38` | byte patch | `defiance.ammunition` |
-| `logic` | `0x299ae0..0x299ae5` | function | `defiance.moving-grenades` |
-| `logic` | `0x299d14..0x299d26` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x299e90..0x299e96` | function | `defiance.moving-grenades` |
-| `logic` | `0x29a05d..0x29a062` | byte patch | `defiance.ammunition` |
-| `logic` | `0x29a307..0x29a319` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29a3a9..0x29a3b6` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29a5c1..0x29a5d3` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29a89a..0x29a8a5` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29adc8..0x29add3` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29ae40..0x29ae45` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x29b37d..0x29b382` | byte patch | `defiance.ammunition` |
-| `logic` | `0x29b5c0..0x29b5c7` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x29d2c5..0x29d2ca` | byte patch | `defiance.ammunition` |
-| `logic` | `0x2a63b0..0x2a63b7` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a6890..0x2a6895` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a6f20..0x2a6f25` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a7610..0x2a7615` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a8630..0x2a8635` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a8852..0x2a885c` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a8975..0x2a897d` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x2bb850..0x2bb855` | function | `defiance.moving-grenades` |
-| `logic` | `0x2bccb0..0x2bccb5` | function | `defiance.moving-grenades` |
-| `logic` | `0x2bd660..0x2bd665` | byte patch | `defiance.firing` |
-| `logic` | `0x2bd71c..0x2bd723` | byte patch | `defiance.firing` |
-| `logic` | `0x2bebe0..0x2bebe6` | byte patch | `defiance.posture` |
-| `logic` | `0x2bec40..0x2bec46` | byte patch | `defiance.posture` |
-| `logic` | `0x2c31a0..0x2c31a5` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cb440..0x2cb445` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cb914..0x2cb915` | byte patch | `defiance.moving-actions` |
-| `logic` | `0x2cb915..0x2cb916` | byte patch | `defiance.moving-actions` |
-| `logic` | `0x2cb928..0x2cb929` | byte patch | `defiance.moving-actions` |
-| `logic` | `0x2cd220..0x2cd226` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cd270..0x2cd275` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cd380..0x2cd385` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cd470..0x2cd475` | function | `defiance.moving-grenades` |
-| `logic` | `0x2d1ee8..0x2d1eed` | call site | `defiance.weapon-drops` |
-| `logic` | `0x2d84b0..0x2d84b5` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x2d8d00..0x2d8d08` | function | `defiance.moving-grenades` |
-| `logic` | `0x2d8f40..0x2d8f46` | function | `defiance.moving-actions-sync` |
-| `logic` | `0x2d9ff0..0x2d9ff5` | function | `defiance.moving-grenades` |
-| `logic` | `0x2da0cb..0x2da0d1` | byte patch | `defiance.firing` |
-| `logic` | `0x2dd430..0x2dd435` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x32ada4..0x32adab` | byte patch | `defiance.garrison` |
-| `logic` | `0x330349..0x33034e` | byte patch | `defiance.posture` |
-| `logic` | `0x330350..0x330355` | byte patch | `defiance.posture` |
-| `logic` | `0x336489..0x33648e` | function | `defiance.moving-grenades` |
-| `logic` | `0x3433a0..0x3433b3` | function | `defiance.regroup` |
-| `logic` | `0x362710..0x362715` | function | `defiance.supply-radius` |
-| `logic` | `0x362a30..0x362a35` | function | `defiance.supply-radius` |
-| `logic` | `0x384090..0x384095` | function | `defiance.experience-levels` |
-| `logic` | `0x384131..0x384136` | call site | `defiance.experience-levels` |
-| `logic` | `0x3845f0..0x3845f7` | function | `defiance.experience-levels` |
-| `logic` | `0x3846c5..0x3846ca` | call site | `defiance.experience-levels` |
-| `logic` | `0x385620..0x385625` | function | `defiance.experience-levels` |
-| `logic` | `0x3856f1..0x3856f6` | call site | `defiance.experience-levels` |
-| `logic` | `0x385820..0x385827` | function | `defiance.experience-levels` |
-| `logic` | `0x385860..0x385865` | call site | `defiance.experience-levels` |
-| `logic` | `0x385970..0x385975` | function | `defiance.experience-levels` |
-| `logic` | `0x385a41..0x385a46` | call site | `defiance.experience-levels` |
-| `logic` | `0x385b80..0x385b85` | function | `defiance.experience-levels` |
-| `logic` | `0x385c3e..0x385c43` | call site | `defiance.experience-levels` |
-| `logic` | `0x3a0830..0x3a0837` | function | `defiance.experience-levels` |
-| `logic` | `0x3ba140..0x3ba145` | function | `defiance.supply-radius` |
-| `logic` | `0x42de28..0x42de2e` | byte patch | `defiance.selection` |
-| `logic` | `0x42e9da..0x42ea56` | byte patch | `defiance.selection` |
-| `logic` | `0x42eb1f..0x42eb24` | byte patch | `defiance.selection` |
-| `logic` | `0x42eb90..0x42ebad` | byte patch | `defiance.selection` |
-| `logic` | `0x42ed97..0x42ed9c` | byte patch | `defiance.selection` |
-| `logic` | `0x42ee30..0x42ee35` | byte patch | `defiance.selection` |
-| `logic` | `0x42f009..0x42f014` | byte patch | `defiance.selection` |
-| `logic` | `0x42f0f0..0x42f0f5` | byte patch | `defiance.selection` |
-| `logic` | `0x42f9a3..0x42f9c0` | byte patch | `defiance.selection` |
-| `logic` | `0x43d610..0x43d615` | function | `defiance.supply-radius` |
-| `logic` | `0x43d6b7..0x43d6bf` | byte patch | `defiance.supply-radius` |
-| `logic` | `0x44da60..0x44da68` | function | `defiance.firing` |
-| `logic` | `0x44da70..0x44da77` | function | `defiance.firing` |
-| `logic` | `0x450b02..0x450b07` | byte patch | `defiance.movement` |
-| `logic` | `0x450e6f..0x450e74` | call site | `defiance.cover-markers` |
-| `logic` | `0x4517c8..0x4517cf` | byte patch | `defiance.garrison` |
-| `logic` | `0x451935..0x45193a` | call site | `defiance.cover-markers` |
-| `logic` | `0x452310..0x45231b` | function | `defiance.cover-markers` |
-| `logic` | `0x452b64..0x452b69` | call site | `defiance.pickup` |
-| `logic` | `0x452e45..0x452e4a` | byte patch | `defiance.attack` |
-| `logic` | `0x453a5d..0x453a64` | byte patch | `defiance.garrison` |
-| `logic` | `0x453b6a..0x453b6f` | call site | `defiance.cover-markers` |
-| `logic` | `0x454830..0x45483e` | function | `defiance.regroup` |
-| `logic` | `0x454ac5..0x454aca` | byte patch | `defiance.posture` |
-| `logic` | `0x454af1..0x454af6` | byte patch | `defiance.posture` |
-| `logic` | `0x454c80..0x454c90` | function | `defiance.regroup` |
-| `logic` | `0x459df2..0x459df7` | call site | `defiance.regroup` |
-| `logic` | `0x45b32d..0x45b332` | call site | `defiance.regroup` |
-| `logic` | `0x45cb60..0x45cb65` | function | `defiance.weapon-drops` |
-| `logic` | `0x45d6f2..0x45d6f7` | call site | `defiance.regroup` |
-| `logic` | `0x460080..0x46009b` | byte patch | `defiance.selection` |
-| `logic` | `0x4600a0..0x4600a6` | function | `defiance.selection` |
-| `logic` | `0x4600b0..0x4600c2` | byte patch | `defiance.selection` |
-| `logic` | `0x47d2a0..0x47d2a5` | call site | `defiance.deployed-repair` |
-| `logic` | `0x47ea2b..0x47ea30` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x47ed3b..0x47ed40` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x47f410..0x47f415` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x47f74b..0x47f750` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x52b68a..0x52b68f` | call site | `defiance.regroup` |
-| `logic` | `0x5686e0..0x5686e5` | function | `defiance.weapon-drops` |
-| `logic` | `0x568817..0x56881c` | call site | `defiance.weapon-drops` |
-| `logic` | `0x568827..0x56882c` | call site | `defiance.weapon-drops` |
+| `logic` | `0x295f60..0x295f67` | byte patch | `defiance.ammunition` |
+| `logic` | `0x295f80..0x295f87` | byte patch | `defiance.ammunition` |
+| `logic` | `0x295f90..0x295f96` | byte patch | `defiance.ammunition` |
+| `logic` | `0x298e00..0x298e05` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2990da..0x2990df` | byte patch | `defiance.ammunition` |
+| `logic` | `0x29923d..0x299242` | byte patch | `defiance.ammunition` |
+| `logic` | `0x2994fc..0x299501` | byte patch | `defiance.ammunition` |
+| `logic` | `0x299637..0x29963c` | byte patch | `defiance.ammunition` |
+| `logic` | `0x299696..0x29969b` | byte patch | `defiance.ammunition` |
+| `logic` | `0x299a63..0x299a68` | byte patch | `defiance.ammunition` |
+| `logic` | `0x299b10..0x299b15` | function | `defiance.moving-grenades` |
+| `logic` | `0x299d44..0x299d56` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x299ec0..0x299ec6` | function | `defiance.moving-grenades` |
+| `logic` | `0x29a08d..0x29a092` | byte patch | `defiance.ammunition` |
+| `logic` | `0x29a337..0x29a349` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29a3d9..0x29a3e6` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29a5f1..0x29a603` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29a8ca..0x29a8d5` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29adf8..0x29ae03` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29ae70..0x29ae75` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x29b3ad..0x29b3b2` | byte patch | `defiance.ammunition` |
+| `logic` | `0x29b5f0..0x29b5f7` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x29d2f5..0x29d2fa` | byte patch | `defiance.ammunition` |
+| `logic` | `0x2a63e0..0x2a63e7` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a68c0..0x2a68c5` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a6f50..0x2a6f55` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a7640..0x2a7645` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a8660..0x2a8665` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a8882..0x2a888c` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a89a5..0x2a89ad` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x2bb880..0x2bb885` | function | `defiance.moving-grenades` |
+| `logic` | `0x2bcce0..0x2bcce5` | function | `defiance.moving-grenades` |
+| `logic` | `0x2bd690..0x2bd695` | byte patch | `defiance.firing` |
+| `logic` | `0x2bd74c..0x2bd753` | byte patch | `defiance.firing` |
+| `logic` | `0x2bec10..0x2bec16` | byte patch | `defiance.posture` |
+| `logic` | `0x2bec70..0x2bec76` | byte patch | `defiance.posture` |
+| `logic` | `0x2c31d0..0x2c31d5` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cb470..0x2cb475` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cb944..0x2cb945` | byte patch | `defiance.moving-actions` |
+| `logic` | `0x2cb945..0x2cb946` | byte patch | `defiance.moving-actions` |
+| `logic` | `0x2cb958..0x2cb959` | byte patch | `defiance.moving-actions` |
+| `logic` | `0x2cd250..0x2cd256` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cd2a0..0x2cd2a5` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cd3b0..0x2cd3b5` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cd4a0..0x2cd4a5` | function | `defiance.moving-grenades` |
+| `logic` | `0x2d1f18..0x2d1f1d` | call site | `defiance.weapon-drops` |
+| `logic` | `0x2d84e0..0x2d84e5` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x2d8d30..0x2d8d38` | function | `defiance.moving-grenades` |
+| `logic` | `0x2d8f70..0x2d8f76` | function | `defiance.moving-actions-sync` |
+| `logic` | `0x2da020..0x2da025` | function | `defiance.moving-grenades` |
+| `logic` | `0x2da0fb..0x2da101` | byte patch | `defiance.firing` |
+| `logic` | `0x2dd460..0x2dd465` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x32ae04..0x32ae0b` | byte patch | `defiance.garrison` |
+| `logic` | `0x3303a9..0x3303ae` | byte patch | `defiance.posture` |
+| `logic` | `0x3303b0..0x3303b5` | byte patch | `defiance.posture` |
+| `logic` | `0x3364e9..0x3364ee` | function | `defiance.moving-grenades` |
+| `logic` | `0x3434b0..0x3434c3` | function | `defiance.regroup` |
+| `logic` | `0x362820..0x362825` | function | `defiance.supply-radius` |
+| `logic` | `0x362b40..0x362b45` | function | `defiance.supply-radius` |
+| `logic` | `0x3841a0..0x3841a5` | function | `defiance.experience-levels` |
+| `logic` | `0x384241..0x384246` | call site | `defiance.experience-levels` |
+| `logic` | `0x384700..0x384707` | function | `defiance.experience-levels` |
+| `logic` | `0x3847d5..0x3847da` | call site | `defiance.experience-levels` |
+| `logic` | `0x385730..0x385735` | function | `defiance.experience-levels` |
+| `logic` | `0x385801..0x385806` | call site | `defiance.experience-levels` |
+| `logic` | `0x385930..0x385937` | function | `defiance.experience-levels` |
+| `logic` | `0x385970..0x385975` | call site | `defiance.experience-levels` |
+| `logic` | `0x385a80..0x385a85` | function | `defiance.experience-levels` |
+| `logic` | `0x385b51..0x385b56` | call site | `defiance.experience-levels` |
+| `logic` | `0x385c90..0x385c95` | function | `defiance.experience-levels` |
+| `logic` | `0x385d4e..0x385d53` | call site | `defiance.experience-levels` |
+| `logic` | `0x3a0940..0x3a0947` | function | `defiance.experience-levels` |
+| `logic` | `0x3ba250..0x3ba255` | function | `defiance.supply-radius` |
+| `logic` | `0x42df38..0x42df3e` | byte patch | `defiance.selection` |
+| `logic` | `0x42eaea..0x42eb66` | byte patch | `defiance.selection` |
+| `logic` | `0x42ec2f..0x42ec34` | byte patch | `defiance.selection` |
+| `logic` | `0x42eca0..0x42ecbd` | byte patch | `defiance.selection` |
+| `logic` | `0x42eea7..0x42eeac` | byte patch | `defiance.selection` |
+| `logic` | `0x42ef40..0x42ef45` | byte patch | `defiance.selection` |
+| `logic` | `0x42f119..0x42f124` | byte patch | `defiance.selection` |
+| `logic` | `0x42f200..0x42f205` | byte patch | `defiance.selection` |
+| `logic` | `0x42fab3..0x42fad0` | byte patch | `defiance.selection` |
+| `logic` | `0x43d720..0x43d725` | function | `defiance.supply-radius` |
+| `logic` | `0x43d7c7..0x43d7cf` | byte patch | `defiance.supply-radius` |
+| `logic` | `0x44db70..0x44db78` | function | `defiance.firing` |
+| `logic` | `0x44db80..0x44db87` | function | `defiance.firing` |
+| `logic` | `0x450c12..0x450c17` | byte patch | `defiance.movement` |
+| `logic` | `0x450f7f..0x450f84` | call site | `defiance.cover-markers` |
+| `logic` | `0x4518d8..0x4518df` | byte patch | `defiance.garrison` |
+| `logic` | `0x451a45..0x451a4a` | call site | `defiance.cover-markers` |
+| `logic` | `0x452420..0x45242b` | function | `defiance.cover-markers` |
+| `logic` | `0x452c74..0x452c79` | call site | `defiance.pickup` |
+| `logic` | `0x452f55..0x452f5a` | byte patch | `defiance.attack` |
+| `logic` | `0x453b6d..0x453b74` | byte patch | `defiance.garrison` |
+| `logic` | `0x453c7a..0x453c7f` | call site | `defiance.cover-markers` |
+| `logic` | `0x454940..0x45494e` | function | `defiance.regroup` |
+| `logic` | `0x454bd5..0x454bda` | byte patch | `defiance.posture` |
+| `logic` | `0x454c01..0x454c06` | byte patch | `defiance.posture` |
+| `logic` | `0x454d90..0x454da0` | function | `defiance.regroup` |
+| `logic` | `0x459f02..0x459f07` | call site | `defiance.regroup` |
+| `logic` | `0x45b43d..0x45b442` | call site | `defiance.regroup` |
+| `logic` | `0x45cc70..0x45cc75` | function | `defiance.weapon-drops` |
+| `logic` | `0x45d802..0x45d807` | call site | `defiance.regroup` |
+| `logic` | `0x460190..0x4601ab` | byte patch | `defiance.selection` |
+| `logic` | `0x4601b0..0x4601b6` | function | `defiance.selection` |
+| `logic` | `0x4601c0..0x4601d2` | byte patch | `defiance.selection` |
+| `logic` | `0x47d3b0..0x47d3b5` | call site | `defiance.deployed-repair` |
+| `logic` | `0x47eb3b..0x47eb40` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x47ee4b..0x47ee50` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x47f520..0x47f525` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x47f85b..0x47f860` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x52b1f7..0x52b1fc` | call site | `defiance.regroup` |
+| `logic` | `0x568090..0x568095` | function | `defiance.weapon-drops` |
+| `logic` | `0x5681c7..0x5681cc` | call site | `defiance.weapon-drops` |
+| `logic` | `0x5681d7..0x5681dc` | call site | `defiance.weapon-drops` |
 | `world2` | `0xdaeb0..0xdaeb7` | function | `defiance.performance` |
 | `world2` | `0x112ff2..0x112ff7` | call site | `defiance.performance` |
-| `world2` | `0x191c50..0x191c57` | function | `defiance.core` |
-| `world2` | `0x191e91..0x191e96` | call site | `defiance.performance` |
-| `world2` | `0x19421b..0x194220` | call site | `defiance.performance` |
-| `world2` | `0x1947f2..0x1947f7` | call site | `defiance.performance` |
-| `world2` | `0x195eca..0x195ed1` | function | `defiance.performance` |
-| `world2` | `0x1960f9..0x1960fe` | function | `defiance.performance` |
-| `world2` | `0x196f1d..0x196f24` | function | `defiance.performance` |
-| `world2` | `0x199342..0x199344` | byte patch | `defiance.performance` |
+| `world2` | `0x1919f0..0x1919f7` | function | `defiance.core` |
+| `world2` | `0x191c31..0x191c36` | call site | `defiance.performance` |
+| `world2` | `0x193fbb..0x193fc0` | call site | `defiance.performance` |
+| `world2` | `0x194592..0x194597` | call site | `defiance.performance` |
+| `world2` | `0x195c6a..0x195c71` | function | `defiance.performance` |
+| `world2` | `0x195e99..0x195e9e` | function | `defiance.performance` |
+| `world2` | `0x196cbd..0x196cc4` | function | `defiance.performance` |
+| `world2` | `0x1990e2..0x1990e4` | byte patch | `defiance.performance` |
 
-## steam-2026-10-07
+## steam-2026-12-10
 
 298 spans from 29 plugins.
 
 | Module | Range | Kind | Plugin |
 |---|---|---|---|
-| `galileo` | `0x22320..0x22325` | function | `defiance.core` |
-| `galileo` | `0x29090..0x290a0` | function | `defiance.table-merge` |
-| `galileo` | `0x2a7e0..0x2a7f0` | function | `defiance.table-merge` |
+| `galileo` | `0x23680..0x23685` | function | `defiance.core` |
+| `galileo` | `0x2def0..0x2df00` | function | `defiance.table-merge` |
+| `galileo` | `0x2f820..0x2f830` | function | `defiance.table-merge` |
 | `game` | `0x1ae10..0x1ae1f` | function | `defiance.ability-groups` |
 | `game` | `0x1cf30..0x1cf3f` | function | `defiance.ability-groups` |
 | `game` | `0x1d000..0x1d010` | function | `defiance.ability-groups` |
@@ -622,236 +622,236 @@ cover the reference build and the newest build of each store.
 | `game` | `0x40b73..0x40b7a` | byte patch | `defiance.expanded-ammo-menu` |
 | `game` | `0x40ba5..0x40bac` | byte patch | `defiance.expanded-ammo-menu` |
 | `game` | `0x40ca1..0x40ca8` | byte patch | `defiance.expanded-ammo-menu` |
-| `game` | `0x1c4c90..0x1c4c95` | function | `defiance.core` |
-| `game` | `0x1e3bb0..0x1e3bc0` | function | `defiance.regroup` |
-| `game` | `0x207880..0x20788a` | byte patch | `defiance.selection` |
-| `game` | `0x2079f0..0x2079fa` | byte patch | `defiance.selection` |
-| `game` | `0x229a34..0x229a3b` | byte patch | `defiance.selection` |
-| `game` | `0x229b2c..0x229b38` | byte patch | `defiance.preview-weapon` |
-| `game` | `0x229b78..0x229b81` | byte patch | `defiance.preview-weapon` |
-| `game` | `0x24f4b0..0x24f4c0` | function | `defiance.ability-groups` |
-| `game` | `0x2525ae..0x2525b4` | function | `defiance.deployed-repair` |
-| `game` | `0x252651..0x252658` | byte patch | `defiance.ammunition` |
-| `game` | `0x2526af..0x2526b6` | function | `defiance.vehicle-special-fire` |
-| `game` | `0x2528b4..0x2528ba` | function | `defiance.deployed-repair` |
-| `game` | `0x2aefc0..0x2aefd6` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2b0ab0..0x2b0abb` | byte patch | `defiance.preview-weapon` |
-| `game` | `0x2b2a00..0x2b2a15` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2b4640..0x2b4655` | function | `defiance.core` |
-| `game` | `0x2b8cf0..0x2b8d06` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2b9a60..0x2b9a75` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2c4ad0..0x2c4adf` | function | `defiance.ability-groups` |
-| `game` | `0x2d8c2d..0x2d8c37` | byte patch | `defiance.ammunition` |
-| `game` | `0x2d8c4b..0x2d8c52` | byte patch | `defiance.ammunition` |
-| `game` | `0x2d8c59..0x2d8c63` | byte patch | `defiance.ammunition` |
-| `game` | `0x2dbfa0..0x2dbfb8` | function | `defiance.squad-management-scroll` |
-| `game` | `0x2f1a30..0x2f1a3f` | function | `defiance.regroup` |
-| `game` | `0x2f254d..0x2f2554` | byte patch | `defiance.ammunition` |
-| `game` | `0x333020..0x333026` | byte patch | `defiance.selection` |
-| `game` | `0x33c1c0..0x33c1c9` | function | `defiance.cover-markers` |
-| `game` | `0x33e563..0x33e56c` | byte patch | `defiance.ammunition` |
-| `game` | `0x347ee0..0x347eea` | function | `defiance.cover-markers` |
-| `game` | `0x3483d0..0x3483d5` | function | `defiance.cover-markers` |
-| `game` | `0x34945b..0x349460` | byte patch | `defiance.selection` |
-| `game` | `0x34948c..0x349494` | byte patch | `defiance.selection` |
-| `game` | `0x34b470..0x34b475` | function | `defiance.cover-markers` |
-| `game` | `0x34e25d..0x34e263` | function | `defiance.legion-vehicle-hacking` |
-| `game` | `0x34e275..0x34e277` | byte patch | `defiance.legion-vehicle-hacking` |
-| `game` | `0x357dc8..0x357dce` | function | `defiance.unit-inspection` |
-| `game` | `0x35e4a0..0x35e4a5` | function | `defiance.core` |
-| `game` | `0x35e830..0x35e83a` | function | `defiance.cover-markers` |
-| `game` | `0x35e870..0x35e875` | function | `defiance.core` |
-| `game` | `0x35fc74..0x35fc88` | byte patch | `defiance.selection` |
-| `game` | `0x362fb6..0x362fbc` | byte patch | `defiance.selection` |
-| `game` | `0x363056..0x36305b` | byte patch | `defiance.selection` |
-| `game` | `0x363fa6..0x363fab` | byte patch | `defiance.expanded-ammo-menu` |
-| `game` | `0x369d96..0x369d9d` | byte patch | `defiance.selection` |
-| `game` | `0x37b3bc..0x37b3c4` | byte patch | `defiance.selection` |
-| `game` | `0x37b5e0..0x37b5e5` | function | `defiance.unit-inspection` |
-| `game` | `0x37bab7..0x37bac0` | byte patch | `defiance.selection` |
-| `game` | `0x4ceac9..0x4ceace` | byte patch | `defiance.expanded-ammo-menu` |
-| `game` | `0x5313b0..0x5313b8` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x5313b8..0x5313c0` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x531818..0x531820` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x531820..0x531828` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x531b78..0x531b80` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x531b80..0x531b88` | byte patch | `defiance.squad-management-scroll` |
-| `game` | `0x5331f8..0x533200` | byte patch | `defiance.squad-management-scroll` |
-| `logic` | `0x47ff3..0x48001` | byte patch | `defiance.garrison` |
-| `logic` | `0x65465..0x6546b` | byte patch | `defiance.garrison` |
-| `logic` | `0x65846..0x6584b` | byte patch | `defiance.garrison` |
-| `logic` | `0x857a7..0x857ad` | function | `defiance.legion-vehicle-hacking` |
-| `logic` | `0x9e960..0x9e965` | function | `defiance.moving-grenades` |
-| `logic` | `0xaef3d..0xaef42` | byte patch | `defiance.garrison` |
-| `logic` | `0xb3123..0xb3128` | byte patch | `defiance.garrison` |
-| `logic` | `0xce61a..0xce620` | byte patch | `defiance.garrison` |
-| `logic` | `0xd83b6..0xd83bd` | byte patch | `defiance.posture` |
-| `logic` | `0xd9470..0xd9475` | function | `defiance.moving-grenades` |
-| `logic` | `0xd9e49..0xd9e50` | byte patch | `defiance.posture` |
-| `logic` | `0xe8330..0xe8335` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0xed590..0xed59f` | function | `defiance.deployed-repair` |
-| `logic` | `0xef65e..0xef66c` | function | `defiance.deployed-repair` |
-| `logic` | `0xfb1e0..0xfb1f1` | function | `defiance.deployed-repair` |
-| `logic` | `0xfd230..0xfd23f` | function | `defiance.deployed-repair` |
-| `logic` | `0x103250..0x103255` | function | `defiance.moving-grenades` |
-| `logic` | `0x105333..0x105339` | byte patch | `defiance.garrison` |
-| `logic` | `0x105a73..0x105a79` | byte patch | `defiance.garrison` |
-| `logic` | `0x105d99..0x105d9e` | byte patch | `defiance.garrison` |
-| `logic` | `0x10e1d7..0x10e1dd` | byte patch | `defiance.garrison` |
-| `logic` | `0x10e326..0x10e32d` | byte patch | `defiance.garrison` |
-| `logic` | `0x10e850..0x10e857` | byte patch | `defiance.garrison` |
-| `logic` | `0x10f20d..0x10f212` | call site | `defiance.cover-markers` |
-| `logic` | `0x1110a0..0x1110a5` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x111dff..0x111e04` | byte patch | `defiance.garrison` |
-| `logic` | `0x111fcb..0x111fd0` | byte patch | `defiance.garrison` |
-| `logic` | `0x112690..0x112695` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x117573..0x117579` | byte patch | `defiance.posture` |
-| `logic` | `0x117583..0x117589` | byte patch | `defiance.posture` |
-| `logic` | `0x117666..0x11766d` | byte patch | `defiance.garrison` |
-| `logic` | `0x1183f0..0x118400` | function | `defiance.regroup` |
-| `logic` | `0x118d60..0x118d66` | byte patch | `defiance.posture` |
-| `logic` | `0x119748..0x119757` | byte patch | `defiance.garrison` |
-| `logic` | `0x120500..0x120505` | function | `defiance.supply-radius` |
-| `logic` | `0x1206a0..0x1206a5` | function | `defiance.supply-radius` |
-| `logic` | `0x120d7a..0x120d81` | byte patch | `defiance.ammunition` |
-| `logic` | `0x120f20..0x120f26` | byte patch | `defiance.ammunition` |
-| `logic` | `0x120f59..0x120f63` | byte patch | `defiance.ammunition` |
-| `logic` | `0x121760..0x121765` | function | `defiance.weapon-drops` |
-| `logic` | `0x121830..0x121835` | function | `defiance.weapon-drops` |
-| `logic` | `0x121f20..0x121f25` | function | `defiance.weapon-drops` |
-| `logic` | `0x129600..0x129605` | byte patch | `defiance.ammunition` |
-| `logic` | `0x1298e0..0x1298e6` | byte patch | `defiance.ammunition` |
-| `logic` | `0x12fdc0..0x12fdca` | function | `defiance.vehicle-arrival` |
-| `logic` | `0x1cd5e0..0x1cd5e7` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x1e67c0..0x1e67c5` | byte patch | `defiance.selection` |
-| `logic` | `0x211c49..0x211c4f` | byte patch | `defiance.selection` |
-| `logic` | `0x211fa0..0x211fae` | byte patch | `defiance.selection` |
-| `logic` | `0x211fe0..0x211fea` | byte patch | `defiance.selection` |
-| `logic` | `0x26b071..0x26b079` | byte patch | `defiance.ammunition` |
-| `logic` | `0x26b1bb..0x26b1c3` | byte patch | `defiance.ammunition` |
-| `logic` | `0x295f90..0x295f97` | byte patch | `defiance.ammunition` |
+| `game` | `0x1c4f90..0x1c4f95` | function | `defiance.core` |
+| `game` | `0x1e3eb0..0x1e3ec0` | function | `defiance.regroup` |
+| `game` | `0x207b80..0x207b8a` | byte patch | `defiance.selection` |
+| `game` | `0x207cf0..0x207cfa` | byte patch | `defiance.selection` |
+| `game` | `0x229d34..0x229d3b` | byte patch | `defiance.selection` |
+| `game` | `0x229e2c..0x229e38` | byte patch | `defiance.preview-weapon` |
+| `game` | `0x229e78..0x229e81` | byte patch | `defiance.preview-weapon` |
+| `game` | `0x24f7c0..0x24f7d0` | function | `defiance.ability-groups` |
+| `game` | `0x2528be..0x2528c4` | function | `defiance.deployed-repair` |
+| `game` | `0x252961..0x252968` | byte patch | `defiance.ammunition` |
+| `game` | `0x2529bf..0x2529c6` | function | `defiance.vehicle-special-fire` |
+| `game` | `0x252bc4..0x252bca` | function | `defiance.deployed-repair` |
+| `game` | `0x2af340..0x2af356` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2b0e30..0x2b0e3b` | byte patch | `defiance.preview-weapon` |
+| `game` | `0x2b2d80..0x2b2d95` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2b49c0..0x2b49d5` | function | `defiance.core` |
+| `game` | `0x2b9070..0x2b9086` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2b9de0..0x2b9df5` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2c4e50..0x2c4e5f` | function | `defiance.ability-groups` |
+| `game` | `0x2d8ebd..0x2d8ec7` | byte patch | `defiance.ammunition` |
+| `game` | `0x2d8edb..0x2d8ee2` | byte patch | `defiance.ammunition` |
+| `game` | `0x2d8ee9..0x2d8ef3` | byte patch | `defiance.ammunition` |
+| `game` | `0x2dc240..0x2dc258` | function | `defiance.squad-management-scroll` |
+| `game` | `0x2f1f40..0x2f1f4f` | function | `defiance.regroup` |
+| `game` | `0x2f2a5d..0x2f2a64` | byte patch | `defiance.ammunition` |
+| `game` | `0x333530..0x333536` | byte patch | `defiance.selection` |
+| `game` | `0x33c6d0..0x33c6d9` | function | `defiance.cover-markers` |
+| `game` | `0x33ea73..0x33ea7c` | byte patch | `defiance.ammunition` |
+| `game` | `0x3483f0..0x3483fa` | function | `defiance.cover-markers` |
+| `game` | `0x3488e0..0x3488e5` | function | `defiance.cover-markers` |
+| `game` | `0x34996b..0x349970` | byte patch | `defiance.selection` |
+| `game` | `0x34999c..0x3499a4` | byte patch | `defiance.selection` |
+| `game` | `0x34b980..0x34b985` | function | `defiance.cover-markers` |
+| `game` | `0x34e76d..0x34e773` | function | `defiance.legion-vehicle-hacking` |
+| `game` | `0x34e785..0x34e787` | byte patch | `defiance.legion-vehicle-hacking` |
+| `game` | `0x3582d8..0x3582de` | function | `defiance.unit-inspection` |
+| `game` | `0x35e9b0..0x35e9b5` | function | `defiance.core` |
+| `game` | `0x35ed40..0x35ed4a` | function | `defiance.cover-markers` |
+| `game` | `0x35ed80..0x35ed85` | function | `defiance.core` |
+| `game` | `0x360184..0x360198` | byte patch | `defiance.selection` |
+| `game` | `0x3634c6..0x3634cc` | byte patch | `defiance.selection` |
+| `game` | `0x363566..0x36356b` | byte patch | `defiance.selection` |
+| `game` | `0x3644b6..0x3644bb` | byte patch | `defiance.expanded-ammo-menu` |
+| `game` | `0x36a2a6..0x36a2ad` | byte patch | `defiance.selection` |
+| `game` | `0x37b8cc..0x37b8d4` | byte patch | `defiance.selection` |
+| `game` | `0x37baf0..0x37baf5` | function | `defiance.unit-inspection` |
+| `game` | `0x37bfc7..0x37bfd0` | byte patch | `defiance.selection` |
+| `game` | `0x4cef39..0x4cef3e` | byte patch | `defiance.expanded-ammo-menu` |
+| `game` | `0x5313a0..0x5313a8` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x5313a8..0x5313b0` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x531838..0x531840` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x531840..0x531848` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x531b68..0x531b70` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x531b70..0x531b78` | byte patch | `defiance.squad-management-scroll` |
+| `game` | `0x5331e8..0x5331f0` | byte patch | `defiance.squad-management-scroll` |
+| `logic` | `0x47fd3..0x47fe1` | byte patch | `defiance.garrison` |
+| `logic` | `0x65445..0x6544b` | byte patch | `defiance.garrison` |
+| `logic` | `0x65826..0x6582b` | byte patch | `defiance.garrison` |
+| `logic` | `0x85787..0x8578d` | function | `defiance.legion-vehicle-hacking` |
+| `logic` | `0x9e940..0x9e945` | function | `defiance.moving-grenades` |
+| `logic` | `0xaef1d..0xaef22` | byte patch | `defiance.garrison` |
+| `logic` | `0xb3103..0xb3108` | byte patch | `defiance.garrison` |
+| `logic` | `0xce5fa..0xce600` | byte patch | `defiance.garrison` |
+| `logic` | `0xd8396..0xd839d` | byte patch | `defiance.posture` |
+| `logic` | `0xd9450..0xd9455` | function | `defiance.moving-grenades` |
+| `logic` | `0xd9e29..0xd9e30` | byte patch | `defiance.posture` |
+| `logic` | `0xe8310..0xe8315` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0xed570..0xed57f` | function | `defiance.deployed-repair` |
+| `logic` | `0xef63e..0xef64c` | function | `defiance.deployed-repair` |
+| `logic` | `0xfb1c0..0xfb1d1` | function | `defiance.deployed-repair` |
+| `logic` | `0xfd210..0xfd21f` | function | `defiance.deployed-repair` |
+| `logic` | `0x103230..0x103235` | function | `defiance.moving-grenades` |
+| `logic` | `0x105313..0x105319` | byte patch | `defiance.garrison` |
+| `logic` | `0x105a53..0x105a59` | byte patch | `defiance.garrison` |
+| `logic` | `0x105d79..0x105d7e` | byte patch | `defiance.garrison` |
+| `logic` | `0x10e1b7..0x10e1bd` | byte patch | `defiance.garrison` |
+| `logic` | `0x10e306..0x10e30d` | byte patch | `defiance.garrison` |
+| `logic` | `0x10e830..0x10e837` | byte patch | `defiance.garrison` |
+| `logic` | `0x10f1ed..0x10f1f2` | call site | `defiance.cover-markers` |
+| `logic` | `0x111080..0x111085` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x111ddf..0x111de4` | byte patch | `defiance.garrison` |
+| `logic` | `0x111fab..0x111fb0` | byte patch | `defiance.garrison` |
+| `logic` | `0x112670..0x112675` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x117553..0x117559` | byte patch | `defiance.posture` |
+| `logic` | `0x117563..0x117569` | byte patch | `defiance.posture` |
+| `logic` | `0x117646..0x11764d` | byte patch | `defiance.garrison` |
+| `logic` | `0x1183d0..0x1183e0` | function | `defiance.regroup` |
+| `logic` | `0x118d40..0x118d46` | byte patch | `defiance.posture` |
+| `logic` | `0x119728..0x119737` | byte patch | `defiance.garrison` |
+| `logic` | `0x1204e0..0x1204e5` | function | `defiance.supply-radius` |
+| `logic` | `0x120680..0x120685` | function | `defiance.supply-radius` |
+| `logic` | `0x120d5a..0x120d61` | byte patch | `defiance.ammunition` |
+| `logic` | `0x120f00..0x120f06` | byte patch | `defiance.ammunition` |
+| `logic` | `0x120f39..0x120f43` | byte patch | `defiance.ammunition` |
+| `logic` | `0x121740..0x121745` | function | `defiance.weapon-drops` |
+| `logic` | `0x121810..0x121815` | function | `defiance.weapon-drops` |
+| `logic` | `0x121f00..0x121f05` | function | `defiance.weapon-drops` |
+| `logic` | `0x1295e0..0x1295e5` | byte patch | `defiance.ammunition` |
+| `logic` | `0x1298c0..0x1298c6` | byte patch | `defiance.ammunition` |
+| `logic` | `0x12fda0..0x12fdaa` | function | `defiance.vehicle-arrival` |
+| `logic` | `0x1cd610..0x1cd617` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x1e67f0..0x1e67f5` | byte patch | `defiance.selection` |
+| `logic` | `0x211c79..0x211c7f` | byte patch | `defiance.selection` |
+| `logic` | `0x211fd0..0x211fde` | byte patch | `defiance.selection` |
+| `logic` | `0x212010..0x21201a` | byte patch | `defiance.selection` |
+| `logic` | `0x26b0a1..0x26b0a9` | byte patch | `defiance.ammunition` |
+| `logic` | `0x26b1eb..0x26b1f3` | byte patch | `defiance.ammunition` |
 | `logic` | `0x295fc0..0x295fc7` | byte patch | `defiance.ammunition` |
-| `logic` | `0x295fe0..0x295fe7` | byte patch | `defiance.ammunition` |
-| `logic` | `0x295ff0..0x295ff6` | byte patch | `defiance.ammunition` |
-| `logic` | `0x298e60..0x298e65` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29913a..0x29913f` | byte patch | `defiance.ammunition` |
-| `logic` | `0x29929d..0x2992a2` | byte patch | `defiance.ammunition` |
-| `logic` | `0x29955c..0x299561` | byte patch | `defiance.ammunition` |
-| `logic` | `0x299697..0x29969c` | byte patch | `defiance.ammunition` |
-| `logic` | `0x2996f6..0x2996fb` | byte patch | `defiance.ammunition` |
-| `logic` | `0x299ac3..0x299ac8` | byte patch | `defiance.ammunition` |
-| `logic` | `0x299b70..0x299b75` | function | `defiance.moving-grenades` |
-| `logic` | `0x299da4..0x299db6` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x299f20..0x299f26` | function | `defiance.moving-grenades` |
-| `logic` | `0x29a0ed..0x29a0f2` | byte patch | `defiance.ammunition` |
-| `logic` | `0x29a397..0x29a3a9` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29a439..0x29a446` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29a651..0x29a663` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29a92a..0x29a935` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29ae58..0x29ae63` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x29aed0..0x29aed5` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x29b40d..0x29b412` | byte patch | `defiance.ammunition` |
-| `logic` | `0x29b650..0x29b657` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x29d355..0x29d35a` | byte patch | `defiance.ammunition` |
-| `logic` | `0x2a6440..0x2a6447` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a6920..0x2a6925` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a6fb0..0x2a6fb5` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a76a0..0x2a76a5` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a86c0..0x2a86c5` | function | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a88e2..0x2a88ec` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x2a8a05..0x2a8a0d` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x2bb8e0..0x2bb8e5` | function | `defiance.moving-grenades` |
-| `logic` | `0x2bcd40..0x2bcd45` | function | `defiance.moving-grenades` |
-| `logic` | `0x2bd6f0..0x2bd6f5` | byte patch | `defiance.firing` |
-| `logic` | `0x2bd7ac..0x2bd7b3` | byte patch | `defiance.firing` |
-| `logic` | `0x2bec70..0x2bec76` | byte patch | `defiance.posture` |
-| `logic` | `0x2becd0..0x2becd6` | byte patch | `defiance.posture` |
-| `logic` | `0x2c3230..0x2c3235` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cb4d0..0x2cb4d5` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cb9a4..0x2cb9a5` | byte patch | `defiance.moving-actions` |
-| `logic` | `0x2cb9a5..0x2cb9a6` | byte patch | `defiance.moving-actions` |
-| `logic` | `0x2cb9b8..0x2cb9b9` | byte patch | `defiance.moving-actions` |
-| `logic` | `0x2cd2b0..0x2cd2b6` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cd300..0x2cd305` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cd410..0x2cd415` | function | `defiance.moving-grenades` |
-| `logic` | `0x2cd500..0x2cd505` | function | `defiance.moving-grenades` |
-| `logic` | `0x2d1f78..0x2d1f7d` | call site | `defiance.weapon-drops` |
-| `logic` | `0x2d8540..0x2d8545` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x2d8d90..0x2d8d98` | function | `defiance.moving-grenades` |
-| `logic` | `0x2d8fd0..0x2d8fd6` | function | `defiance.moving-actions-sync` |
-| `logic` | `0x2da080..0x2da085` | function | `defiance.moving-grenades` |
-| `logic` | `0x2da15b..0x2da161` | byte patch | `defiance.firing` |
-| `logic` | `0x2dd4c0..0x2dd4c5` | function | `defiance.moving-actions-render-sync` |
-| `logic` | `0x32ae34..0x32ae3b` | byte patch | `defiance.garrison` |
-| `logic` | `0x3303d9..0x3303de` | byte patch | `defiance.posture` |
-| `logic` | `0x3303e0..0x3303e5` | byte patch | `defiance.posture` |
-| `logic` | `0x336519..0x33651e` | function | `defiance.moving-grenades` |
-| `logic` | `0x343430..0x343443` | function | `defiance.regroup` |
-| `logic` | `0x3627a0..0x3627a5` | function | `defiance.supply-radius` |
-| `logic` | `0x362ac0..0x362ac5` | function | `defiance.supply-radius` |
-| `logic` | `0x384120..0x384125` | function | `defiance.experience-levels` |
-| `logic` | `0x3841c1..0x3841c6` | call site | `defiance.experience-levels` |
-| `logic` | `0x384680..0x384687` | function | `defiance.experience-levels` |
-| `logic` | `0x384755..0x38475a` | call site | `defiance.experience-levels` |
-| `logic` | `0x3856b0..0x3856b5` | function | `defiance.experience-levels` |
-| `logic` | `0x385781..0x385786` | call site | `defiance.experience-levels` |
-| `logic` | `0x3858b0..0x3858b7` | function | `defiance.experience-levels` |
-| `logic` | `0x3858f0..0x3858f5` | call site | `defiance.experience-levels` |
-| `logic` | `0x385a00..0x385a05` | function | `defiance.experience-levels` |
-| `logic` | `0x385ad1..0x385ad6` | call site | `defiance.experience-levels` |
-| `logic` | `0x385c10..0x385c15` | function | `defiance.experience-levels` |
-| `logic` | `0x385cce..0x385cd3` | call site | `defiance.experience-levels` |
-| `logic` | `0x3a08c0..0x3a08c7` | function | `defiance.experience-levels` |
-| `logic` | `0x3ba1d0..0x3ba1d5` | function | `defiance.supply-radius` |
-| `logic` | `0x42deb8..0x42debe` | byte patch | `defiance.selection` |
-| `logic` | `0x42ea6a..0x42eae6` | byte patch | `defiance.selection` |
-| `logic` | `0x42ebaf..0x42ebb4` | byte patch | `defiance.selection` |
-| `logic` | `0x42ec20..0x42ec3d` | byte patch | `defiance.selection` |
-| `logic` | `0x42ee27..0x42ee2c` | byte patch | `defiance.selection` |
-| `logic` | `0x42eec0..0x42eec5` | byte patch | `defiance.selection` |
-| `logic` | `0x42f099..0x42f0a4` | byte patch | `defiance.selection` |
-| `logic` | `0x42f180..0x42f185` | byte patch | `defiance.selection` |
-| `logic` | `0x42fa33..0x42fa50` | byte patch | `defiance.selection` |
-| `logic` | `0x43d6a0..0x43d6a5` | function | `defiance.supply-radius` |
-| `logic` | `0x43d747..0x43d74f` | byte patch | `defiance.supply-radius` |
-| `logic` | `0x44daf0..0x44daf8` | function | `defiance.firing` |
-| `logic` | `0x44db00..0x44db07` | function | `defiance.firing` |
-| `logic` | `0x450b92..0x450b97` | byte patch | `defiance.movement` |
-| `logic` | `0x450eff..0x450f04` | call site | `defiance.cover-markers` |
-| `logic` | `0x451858..0x45185f` | byte patch | `defiance.garrison` |
-| `logic` | `0x4519c5..0x4519ca` | call site | `defiance.cover-markers` |
-| `logic` | `0x4523a0..0x4523ab` | function | `defiance.cover-markers` |
-| `logic` | `0x452bf4..0x452bf9` | call site | `defiance.pickup` |
-| `logic` | `0x452ed5..0x452eda` | byte patch | `defiance.attack` |
-| `logic` | `0x453aed..0x453af4` | byte patch | `defiance.garrison` |
-| `logic` | `0x453bfa..0x453bff` | call site | `defiance.cover-markers` |
-| `logic` | `0x4548c0..0x4548ce` | function | `defiance.regroup` |
-| `logic` | `0x454b55..0x454b5a` | byte patch | `defiance.posture` |
-| `logic` | `0x454b81..0x454b86` | byte patch | `defiance.posture` |
-| `logic` | `0x454d10..0x454d20` | function | `defiance.regroup` |
-| `logic` | `0x459e82..0x459e87` | call site | `defiance.regroup` |
-| `logic` | `0x45b3bd..0x45b3c2` | call site | `defiance.regroup` |
-| `logic` | `0x45cbf0..0x45cbf5` | function | `defiance.weapon-drops` |
-| `logic` | `0x45d782..0x45d787` | call site | `defiance.regroup` |
-| `logic` | `0x460110..0x46012b` | byte patch | `defiance.selection` |
-| `logic` | `0x460130..0x460136` | function | `defiance.selection` |
-| `logic` | `0x460140..0x460152` | byte patch | `defiance.selection` |
-| `logic` | `0x47d330..0x47d335` | call site | `defiance.deployed-repair` |
-| `logic` | `0x47eabb..0x47eac0` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x47edcb..0x47edd0` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x47f4a0..0x47f4a5` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x47f7db..0x47f7e0` | byte patch | `defiance.vehicle-special-fire` |
-| `logic` | `0x52b71a..0x52b71f` | call site | `defiance.regroup` |
-| `logic` | `0x568770..0x568775` | function | `defiance.weapon-drops` |
-| `logic` | `0x5688a7..0x5688ac` | call site | `defiance.weapon-drops` |
-| `logic` | `0x5688b7..0x5688bc` | call site | `defiance.weapon-drops` |
+| `logic` | `0x295ff0..0x295ff7` | byte patch | `defiance.ammunition` |
+| `logic` | `0x296010..0x296017` | byte patch | `defiance.ammunition` |
+| `logic` | `0x296020..0x296026` | byte patch | `defiance.ammunition` |
+| `logic` | `0x298e90..0x298e95` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29916a..0x29916f` | byte patch | `defiance.ammunition` |
+| `logic` | `0x2992cd..0x2992d2` | byte patch | `defiance.ammunition` |
+| `logic` | `0x29958c..0x299591` | byte patch | `defiance.ammunition` |
+| `logic` | `0x2996c7..0x2996cc` | byte patch | `defiance.ammunition` |
+| `logic` | `0x299726..0x29972b` | byte patch | `defiance.ammunition` |
+| `logic` | `0x299af3..0x299af8` | byte patch | `defiance.ammunition` |
+| `logic` | `0x299ba0..0x299ba5` | function | `defiance.moving-grenades` |
+| `logic` | `0x299dd4..0x299de6` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x299f50..0x299f56` | function | `defiance.moving-grenades` |
+| `logic` | `0x29a11d..0x29a122` | byte patch | `defiance.ammunition` |
+| `logic` | `0x29a3c7..0x29a3d9` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29a469..0x29a476` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29a681..0x29a693` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29a95a..0x29a965` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29ae88..0x29ae93` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x29af00..0x29af05` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x29b43d..0x29b442` | byte patch | `defiance.ammunition` |
+| `logic` | `0x29b680..0x29b687` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x29d385..0x29d38a` | byte patch | `defiance.ammunition` |
+| `logic` | `0x2a6470..0x2a6477` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a6950..0x2a6955` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a6fe0..0x2a6fe5` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a76d0..0x2a76d5` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a86f0..0x2a86f5` | function | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a8912..0x2a891c` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x2a8a35..0x2a8a3d` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x2bb910..0x2bb915` | function | `defiance.moving-grenades` |
+| `logic` | `0x2bcd70..0x2bcd75` | function | `defiance.moving-grenades` |
+| `logic` | `0x2bd720..0x2bd725` | byte patch | `defiance.firing` |
+| `logic` | `0x2bd7dc..0x2bd7e3` | byte patch | `defiance.firing` |
+| `logic` | `0x2beca0..0x2beca6` | byte patch | `defiance.posture` |
+| `logic` | `0x2bed00..0x2bed06` | byte patch | `defiance.posture` |
+| `logic` | `0x2c3260..0x2c3265` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cb500..0x2cb505` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cb9d4..0x2cb9d5` | byte patch | `defiance.moving-actions` |
+| `logic` | `0x2cb9d5..0x2cb9d6` | byte patch | `defiance.moving-actions` |
+| `logic` | `0x2cb9e8..0x2cb9e9` | byte patch | `defiance.moving-actions` |
+| `logic` | `0x2cd2e0..0x2cd2e6` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cd330..0x2cd335` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cd440..0x2cd445` | function | `defiance.moving-grenades` |
+| `logic` | `0x2cd530..0x2cd535` | function | `defiance.moving-grenades` |
+| `logic` | `0x2d1fa8..0x2d1fad` | call site | `defiance.weapon-drops` |
+| `logic` | `0x2d8570..0x2d8575` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x2d8dc0..0x2d8dc8` | function | `defiance.moving-grenades` |
+| `logic` | `0x2d9000..0x2d9006` | function | `defiance.moving-actions-sync` |
+| `logic` | `0x2da0b0..0x2da0b5` | function | `defiance.moving-grenades` |
+| `logic` | `0x2da18b..0x2da191` | byte patch | `defiance.firing` |
+| `logic` | `0x2dd4f0..0x2dd4f5` | function | `defiance.moving-actions-render-sync` |
+| `logic` | `0x32ae94..0x32ae9b` | byte patch | `defiance.garrison` |
+| `logic` | `0x330439..0x33043e` | byte patch | `defiance.posture` |
+| `logic` | `0x330440..0x330445` | byte patch | `defiance.posture` |
+| `logic` | `0x336579..0x33657e` | function | `defiance.moving-grenades` |
+| `logic` | `0x343540..0x343553` | function | `defiance.regroup` |
+| `logic` | `0x3628b0..0x3628b5` | function | `defiance.supply-radius` |
+| `logic` | `0x362bd0..0x362bd5` | function | `defiance.supply-radius` |
+| `logic` | `0x384230..0x384235` | function | `defiance.experience-levels` |
+| `logic` | `0x3842d1..0x3842d6` | call site | `defiance.experience-levels` |
+| `logic` | `0x384790..0x384797` | function | `defiance.experience-levels` |
+| `logic` | `0x384865..0x38486a` | call site | `defiance.experience-levels` |
+| `logic` | `0x3857c0..0x3857c5` | function | `defiance.experience-levels` |
+| `logic` | `0x385891..0x385896` | call site | `defiance.experience-levels` |
+| `logic` | `0x3859c0..0x3859c7` | function | `defiance.experience-levels` |
+| `logic` | `0x385a00..0x385a05` | call site | `defiance.experience-levels` |
+| `logic` | `0x385b10..0x385b15` | function | `defiance.experience-levels` |
+| `logic` | `0x385be1..0x385be6` | call site | `defiance.experience-levels` |
+| `logic` | `0x385d20..0x385d25` | function | `defiance.experience-levels` |
+| `logic` | `0x385dde..0x385de3` | call site | `defiance.experience-levels` |
+| `logic` | `0x3a09d0..0x3a09d7` | function | `defiance.experience-levels` |
+| `logic` | `0x3ba2e0..0x3ba2e5` | function | `defiance.supply-radius` |
+| `logic` | `0x42dfc8..0x42dfce` | byte patch | `defiance.selection` |
+| `logic` | `0x42eb7a..0x42ebf6` | byte patch | `defiance.selection` |
+| `logic` | `0x42ecbf..0x42ecc4` | byte patch | `defiance.selection` |
+| `logic` | `0x42ed30..0x42ed4d` | byte patch | `defiance.selection` |
+| `logic` | `0x42ef37..0x42ef3c` | byte patch | `defiance.selection` |
+| `logic` | `0x42efd0..0x42efd5` | byte patch | `defiance.selection` |
+| `logic` | `0x42f1a9..0x42f1b4` | byte patch | `defiance.selection` |
+| `logic` | `0x42f290..0x42f295` | byte patch | `defiance.selection` |
+| `logic` | `0x42fb43..0x42fb60` | byte patch | `defiance.selection` |
+| `logic` | `0x43d7b0..0x43d7b5` | function | `defiance.supply-radius` |
+| `logic` | `0x43d857..0x43d85f` | byte patch | `defiance.supply-radius` |
+| `logic` | `0x44dc00..0x44dc08` | function | `defiance.firing` |
+| `logic` | `0x44dc10..0x44dc17` | function | `defiance.firing` |
+| `logic` | `0x450ca2..0x450ca7` | byte patch | `defiance.movement` |
+| `logic` | `0x45100f..0x451014` | call site | `defiance.cover-markers` |
+| `logic` | `0x451968..0x45196f` | byte patch | `defiance.garrison` |
+| `logic` | `0x451ad5..0x451ada` | call site | `defiance.cover-markers` |
+| `logic` | `0x4524b0..0x4524bb` | function | `defiance.cover-markers` |
+| `logic` | `0x452d04..0x452d09` | call site | `defiance.pickup` |
+| `logic` | `0x452fe5..0x452fea` | byte patch | `defiance.attack` |
+| `logic` | `0x453bfd..0x453c04` | byte patch | `defiance.garrison` |
+| `logic` | `0x453d0a..0x453d0f` | call site | `defiance.cover-markers` |
+| `logic` | `0x4549d0..0x4549de` | function | `defiance.regroup` |
+| `logic` | `0x454c65..0x454c6a` | byte patch | `defiance.posture` |
+| `logic` | `0x454c91..0x454c96` | byte patch | `defiance.posture` |
+| `logic` | `0x454e20..0x454e30` | function | `defiance.regroup` |
+| `logic` | `0x459f92..0x459f97` | call site | `defiance.regroup` |
+| `logic` | `0x45b4cd..0x45b4d2` | call site | `defiance.regroup` |
+| `logic` | `0x45cd00..0x45cd05` | function | `defiance.weapon-drops` |
+| `logic` | `0x45d892..0x45d897` | call site | `defiance.regroup` |
+| `logic` | `0x460220..0x46023b` | byte patch | `defiance.selection` |
+| `logic` | `0x460240..0x460246` | function | `defiance.selection` |
+| `logic` | `0x460250..0x460262` | byte patch | `defiance.selection` |
+| `logic` | `0x47d440..0x47d445` | call site | `defiance.deployed-repair` |
+| `logic` | `0x47ebcb..0x47ebd0` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x47eedb..0x47eee0` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x47f5b0..0x47f5b5` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x47f8eb..0x47f8f0` | byte patch | `defiance.vehicle-special-fire` |
+| `logic` | `0x52b287..0x52b28c` | call site | `defiance.regroup` |
+| `logic` | `0x568120..0x568125` | function | `defiance.weapon-drops` |
+| `logic` | `0x568257..0x56825c` | call site | `defiance.weapon-drops` |
+| `logic` | `0x568267..0x56826c` | call site | `defiance.weapon-drops` |
 | `world2` | `0xdaeb0..0xdaeb7` | function | `defiance.performance` |
 | `world2` | `0x112ff2..0x112ff7` | call site | `defiance.performance` |
-| `world2` | `0x191c50..0x191c57` | function | `defiance.core` |
-| `world2` | `0x191e91..0x191e96` | call site | `defiance.performance` |
-| `world2` | `0x19421b..0x194220` | call site | `defiance.performance` |
-| `world2` | `0x1947f2..0x1947f7` | call site | `defiance.performance` |
-| `world2` | `0x195eca..0x195ed1` | function | `defiance.performance` |
-| `world2` | `0x1960f9..0x1960fe` | function | `defiance.performance` |
-| `world2` | `0x196f1d..0x196f24` | function | `defiance.performance` |
-| `world2` | `0x199342..0x199344` | byte patch | `defiance.performance` |
+| `world2` | `0x1919f0..0x1919f7` | function | `defiance.core` |
+| `world2` | `0x191c31..0x191c36` | call site | `defiance.performance` |
+| `world2` | `0x193fbb..0x193fc0` | call site | `defiance.performance` |
+| `world2` | `0x194592..0x194597` | call site | `defiance.performance` |
+| `world2` | `0x195c6a..0x195c71` | function | `defiance.performance` |
+| `world2` | `0x195e99..0x195e9e` | function | `defiance.performance` |
+| `world2` | `0x196cbd..0x196cc4` | function | `defiance.performance` |
+| `world2` | `0x1990e2..0x1990e4` | byte patch | `defiance.performance` |

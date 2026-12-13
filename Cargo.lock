@@ -28,7 +28,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-loader"
-version = "0.11.0"
+version = "0.11.1"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-ammunition"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -63,7 +63,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-attack"
-version = "0.5.1"
+version = "0.5.2"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -72,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-core"
-version = "0.9.0"
+version = "0.9.1"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-firing"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-garrison"
-version = "0.4.2"
+version = "0.4.3"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-movement"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -153,15 +153,6 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-pickup"
-version = "0.4.1"
-dependencies = [
- "defiance-api",
- "defiance-build-support",
- "defiance-feature-sdk",
-]
-
-[[package]]
-name = "defiance-plugin-posture"
 version = "0.4.2"
 dependencies = [
  "defiance-api",
@@ -170,8 +161,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "defiance-plugin-posture"
+version = "0.4.3"
+dependencies = [
+ "defiance-api",
+ "defiance-build-support",
+ "defiance-feature-sdk",
+]
+
+[[package]]
 name = "defiance-plugin-preview-weapon"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-selection"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "defiance-api",
  "defiance-build-support",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "defiance-plugin-vehicle-special-fire"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
  "defiance-api",
  "defiance-build-support",

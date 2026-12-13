@@ -70,7 +70,7 @@ pub const NOT_MULTIPLAYER_SAFE: &[&str] = &[
 pub const BUILTINS: &[Builtin] = &[Builtin {
     id: CORE_ID,
     dll: "defiance_plugin_core.dll",
-    version: "0.9.0",
+    version: "0.9.1",
     group: "core",
     patch_contract: true,
 }];

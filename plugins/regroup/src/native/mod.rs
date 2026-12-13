@@ -283,7 +283,7 @@ pub unsafe fn patch_contract(api: *const Api) -> *const PatchContractV1 {
         };
     let mut patches = Vec::with_capacity(10);
     for index in [
-        sites::SPAWN_FALLBACK_CALL,
+        sites::SPAWN_GUARD_CALL,
         sites::CREATE_CALL,
         sites::WIRE_CALL,
         sites::TEMPLATES_CALL,
@@ -409,9 +409,12 @@ pub unsafe extern "C" fn init(api: *const Api) -> i32 {
     };
     for (index, detour, original) in [
         (
-            sites::SPAWN_FALLBACK_CALL,
-            keep_requested_species as *const () as usize,
-            &SPAWN_FALLBACK,
+            sites::SPAWN_GUARD_CALL,
+            match sites.guard {
+                sites::SpawnGuard::Fallback => keep_requested_species as *const () as usize,
+                sites::SpawnGuard::Listed => list_requested_species as *const () as usize,
+            },
+            &SPAWN_GUARD,
         ),
         (
             sites::CREATE_CALL,

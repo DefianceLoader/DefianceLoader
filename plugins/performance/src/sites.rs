@@ -179,7 +179,7 @@ mod tests {
     use defiance_core::sites::{reference, reference_world2, BUILDS};
 
     /// The rvas `tree_sway` held per build before it resolved them.
-    const TREES: [(&str, Tree); 8] = [
+    const TREES: [(&str, Tree); 10] = [
         (
             "gog/2025-12-23",
             Tree {
@@ -244,6 +244,22 @@ mod tests {
                 facet: 0x482bb0,
             },
         ),
+        (
+            "gog/2026-12-10",
+            Tree {
+                manager: 0x4844f0,
+                sway: 0x481e10,
+                facet: 0x482c30,
+            },
+        ),
+        (
+            "steam/2026-12-10",
+            Tree {
+                manager: 0x484580,
+                sway: 0x481ea0,
+                facet: 0x482cc0,
+            },
+        ),
     ];
 
     #[test]
@@ -298,6 +314,17 @@ mod tests {
                     cull_fn: 0x1de980,
                 },
                 0x19611c,
+            ),
+            "gog/2026-12-10" | "steam/2026-12-10" => (
+                Render {
+                    main_call: 0x191c29,
+                    main_fn: 0x193be0,
+                    batch_calls: [0x1945bc, 0x19462e],
+                    batch_fn: 0x193360,
+                    dirty_fn: 0x158600,
+                    cull_fn: 0x1de720,
+                },
+                0x195ebc,
             ),
             _ => (RENDER, 0x191c2c),
         }

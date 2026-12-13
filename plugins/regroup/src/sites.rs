@@ -51,7 +51,8 @@ pub const MEMBERS: usize = 9;
 pub const WIRE: usize = 10;
 /// The template preparation [`TEMPLATES_CALL`] calls.
 pub const TEMPLATES: usize = 11;
-/// The string assignment [`SPAWN_FALLBACK_CALL`] calls.
+/// The string assignment [`SPAWN_GUARD_CALL`] calls on a
+/// [`SpawnGuard::Fallback`] build.
 pub const STRING_ASSIGN: usize = 12;
 pub const WEAK_BIND: usize = 13;
 pub const SQUAD_UPDATE: usize = 14;
@@ -64,7 +65,9 @@ pub const RESIZE_ROSTER: usize = 20;
 pub const CREATE_CALL: usize = 21;
 pub const WIRE_CALL: usize = 22;
 pub const TEMPLATES_CALL: usize = 23;
-pub const SPAWN_FALLBACK_CALL: usize = 24;
+/// The call in [`SPAWN`] that guards the requested squad type; what it calls
+/// is [`Sites::guard`].
+pub const SPAWN_GUARD_CALL: usize = 24;
 /// The Gun primary vtable.
 pub const GUN: usize = 25;
 /// The number of logic.dll sites.
@@ -96,21 +99,40 @@ pub struct Offsets {
     pub input_ui: usize,
 }
 
+/// How [`SPAWN`] treats a squad type absent from the spawn menu's list
+/// (`scripts/species/squads.txt`), which [`SPAWN_GUARD_CALL`] decides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpawnGuard {
+    /// The call is [`STRING_ASSIGN`], which copies the list's default type
+    /// over the requested one: `(dst, src, len) -> dst`.
+    Fallback,
+    /// The call is the list lookup, and the factory spawns nothing when it
+    /// answers false: `(world, list path, name) -> bool`.
+    Listed,
+}
+
 /// The resolved sites of both modules, as rvas, and the class offsets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sites {
     pub logic: [usize; COUNT],
     pub game: [usize; GAME_COUNT],
     pub offsets: Offsets,
+    pub guard: SpawnGuard,
 }
 
 const LOGIC: [Site; 25] = [
     Site::Find(sig(
         "spawn",
-        &[(
-            "488bc44c8948204c894018488950104889480853565741544155415641574881ecb0030000",
-            0x0,
-        )],
+        &[
+            (
+                "488bc44c8948204c894018488950104889480853565741544155415641574881ecb0030000",
+                0x0,
+            ),
+            (
+                "4c8bdc4d894b204d8943184989531049894b0853565741544155415641574881ec80030000",
+                0x0,
+            ),
+        ],
     )),
     Site::Catalog(c"squad add", SYMBOL_USE_CALL),
     Site::Find(sig(
@@ -232,11 +254,17 @@ const LOGIC: [Site; 25] = [
         &[("e8????????488bd6498bcee8????????90498bc6488b5c2478", 0x0)],
     )),
     Site::Find(sig(
-        "spawn fallback call",
-        &[(
-            "e8????????4c8bac24c00000004c89ac24e0000000488bbc24b8000000",
-            0x0,
-        )],
+        "spawn guard call",
+        &[
+            (
+                "e8????????4c8bac24c00000004c89ac24e0000000488bbc24b8000000",
+                0x0,
+            ),
+            (
+                "4d8bc6488d942480000000488bcee8????????84c0400f94c7488b942498000000",
+                0xe,
+            ),
+        ],
     )),
 ];
 
@@ -260,13 +288,17 @@ const GAME: [Site; GAME_COUNT] = [
 const SQUAD_AI_CLASS: &str = ".?AVSquadAiFacet@Leonardo@@";
 const GUN_CLASS: &str = ".?AVGun@Leonardo@@";
 
-/// Each hooked call site and the function it must call.
-const CALLS: [(usize, usize); 4] = [
+/// Each hooked call site and the function it must call. [`SPAWN_GUARD_CALL`]
+/// is checked by [`guard`].
+const CALLS: [(usize, usize); 3] = [
     (CREATE_CALL, MEMBERS),
     (WIRE_CALL, WIRE),
     (TEMPLATES_CALL, TEMPLATES),
-    (SPAWN_FALLBACK_CALL, STRING_ASSIGN),
 ];
+/// The list lookup's entry up to its frame setup and argument moves
+/// (`mov rdi, r8; mov r14, rdx`): every byte fixed, so a lookup that changed
+/// shape is refused.
+const LISTED: &[u8] = b"\x48\x89\x5c\x24\x08\x48\x89\x74\x24\x10\x48\x89\x7c\x24\x18\x4c\x89\x74\x24\x20\x55\x48\x8d\x6c\x24\xa9\x48\x81\xec\xd0\x00\x00\x00\x49\x8b\xf8\x4c\x8b\xf2";
 /// The bytes each entry hook displaces: whole instructions covering the
 /// loader's 14-byte absolute jump, so a detour of any distance fits.
 pub const PERK_DISPLACED: usize = 19;
@@ -306,6 +338,7 @@ pub fn sites(logic: &Image, game: &Image, catalog: Catalog) -> Result<Sites, Str
             input_player: 0,
             input_ui: 0,
         },
+        guard: SpawnGuard::Fallback,
     };
     for (rva, site) in sites.logic.iter_mut().zip(&LOGIC) {
         *rva = find(logic, c"logic.dll", site)?;
@@ -320,6 +353,7 @@ pub fn sites(logic: &Image, game: &Image, catalog: Catalog) -> Result<Sites, Str
             ));
         }
     }
+    sites.guard = guard(logic, &sites)?;
     for (index, span) in LOGIC_ENTRIES {
         entry(logic, LOGIC[index].name(), sites.logic[index], span)?;
     }
@@ -331,6 +365,23 @@ pub fn sites(logic: &Image, game: &Image, catalog: Catalog) -> Result<Sites, Str
     }
     sites.offsets = offsets(logic, game, &sites)?;
     Ok(sites)
+}
+
+/// What [`SPAWN_GUARD_CALL`] calls: the string assignment, or a function
+/// that starts as the list lookup does.
+fn guard(logic: &Image, sites: &Sites) -> Result<SpawnGuard, String> {
+    let target = logic.branch_target(sites.logic[SPAWN_GUARD_CALL]);
+    if target == Some(sites.logic[STRING_ASSIGN]) {
+        return Ok(SpawnGuard::Fallback);
+    }
+    match target {
+        Some(rva) if logic.starts_with(rva, LISTED) => Ok(SpawnGuard::Listed),
+        _ => Err(format!(
+            "{} calls neither {} nor the squad-list lookup",
+            LOGIC[SPAWN_GUARD_CALL].name(),
+            LOGIC[STRING_ASSIGN].name()
+        )),
+    }
 }
 
 /// Checks that the hook at `rva` displaces exactly `span` bytes of whole,
@@ -402,7 +453,7 @@ mod tests {
 
     /// The logic.dll rvas the per-build hash table held before the plugin
     /// resolved them, in [`BUILDS`] order.
-    const LOGIC_TABLE: [(&str, [usize; COUNT]); 8] = [
+    const LOGIC_TABLE: [(&str, [usize; COUNT]); 10] = [
         (
             "gog/2025-12-23",
             [
@@ -475,10 +526,28 @@ mod tests {
                 0x52b71a, 0x72fac8,
             ],
         ),
+        (
+            "gog/2026-12-10",
+            [
+                0x52b130, 0x45d600, 0x45d980, 0x455140, 0x454d90, 0x55ff0, 0xa6090, 0x5f540,
+                0x5a0c0, 0x45c2a0, 0x45e690, 0x45a920, 0x24830, 0x24670, 0x454940, 0x3434b0,
+                0x343250, 0x344f10, 0x343640, 0x118340, 0xd7520, 0x45b43d, 0x45d802, 0x459f02,
+                0x52b1f7, 0x72f828,
+            ],
+        ),
+        (
+            "steam/2026-12-10",
+            [
+                0x52b1c0, 0x45d690, 0x45da10, 0x4551d0, 0x454e20, 0x56080, 0xa6120, 0x5f5d0,
+                0x5a150, 0x45c330, 0x45e720, 0x45a9b0, 0x24830, 0x24670, 0x4549d0, 0x343540,
+                0x3432e0, 0x344fa0, 0x3436d0, 0x1183d0, 0xd75b0, 0x45b4cd, 0x45d892, 0x459f92,
+                0x52b287, 0x72f858,
+            ],
+        ),
     ];
 
     /// The game.dll rvas the per-build hash table held, in [`BUILDS`] order.
-    const GAME_TABLE: [(&str, [usize; GAME_COUNT]); 8] = [
+    const GAME_TABLE: [(&str, [usize; GAME_COUNT]); 10] = [
         ("gog/2025-12-23", [0x2db9a0, 0x2da980, 0x332510, 0x1d0290]),
         ("steam/2025-12-23", [0x2e0cf0, 0x2dfcd0, 0x3389c0, 0x1d4b80]),
         ("gog/2026-09-14", [0x2ddb30, 0x2dcb10, 0x3346f0, 0x1d1b10]),
@@ -487,13 +556,17 @@ mod tests {
         ("steam/2026-09-25", [0x2e2eb0, 0x2e1e90, 0x33abd0, 0x1d6430]),
         ("gog/2026-10-07", [0x2ec6e0, 0x2eb6c0, 0x342f10, 0x1df2c0]),
         ("steam/2026-10-07", [0x2f1a30, 0x2f0a10, 0x3493c0, 0x1e3bb0]),
+        ("gog/2026-12-10", [0x2ecc00, 0x2ebbd0, 0x343430, 0x1df5c0]),
+        ("steam/2026-12-10", [0x2f1f40, 0x2f0f10, 0x3498d0, 0x1e3eb0]),
     ];
 
     /// The class offsets each build reads, in [`BUILDS`] order. The roster
     /// slot and the world-manager slot equal the old per-build table. The two
     /// input fields are where every build's own input code reads them; the old
     /// table had 0x870 and 0x890 for the 2026 builds, which no game code uses.
-    const OFFSETS: [(&str, Offsets); 8] = {
+    /// The November 2026 logic.dll adds a world virtual, which moves the
+    /// world-manager slot.
+    const OFFSETS: [(&str, Offsets); 10] = {
         const DECEMBER: Offsets = Offsets {
             roster: 0x3b8,
             world_manager: 0x700,
@@ -506,6 +579,12 @@ mod tests {
             input_player: 0x860,
             input_ui: 0x888,
         };
+        const NOVEMBER: Offsets = Offsets {
+            roster: 0x3d0,
+            world_manager: 0x710,
+            input_player: 0x860,
+            input_ui: 0x888,
+        };
         [
             ("gog/2025-12-23", DECEMBER),
             ("steam/2025-12-23", DECEMBER),
@@ -515,8 +594,14 @@ mod tests {
             ("steam/2026-09-25", SEPTEMBER),
             ("gog/2026-10-07", SEPTEMBER),
             ("steam/2026-10-07", SEPTEMBER),
+            ("gog/2026-12-10", NOVEMBER),
+            ("steam/2026-12-10", NOVEMBER),
         ]
     };
+
+    /// The builds whose factory refuses an unlisted squad type
+    /// ([`SpawnGuard::Listed`]); every other build substitutes the default.
+    const LISTED_BUILDS: [&str; 2] = ["gog/2026-12-10", "steam/2026-12-10"];
 
     /// Stands in for Core's catalog: answers each catalog name with the rva
     /// the build's table holds for it.
@@ -566,6 +651,12 @@ mod tests {
             assert_eq!(resolved.logic, *logic, "{build} logic.dll");
             assert_eq!(resolved.game, *game, "{build} game.dll");
             assert_eq!(resolved.offsets, *offsets, "{build} offsets");
+            let guard = if LISTED_BUILDS.contains(build) {
+                SpawnGuard::Listed
+            } else {
+                SpawnGuard::Fallback
+            };
+            assert_eq!(resolved.guard, guard, "{build} spawn guard");
         }
     }
 
@@ -617,5 +708,32 @@ mod tests {
             base: logic.base,
         };
         assert!(sites(&image, &game, &catalog).is_err());
+    }
+
+    #[test]
+    fn a_changed_squad_list_lookup_is_refused() {
+        let Some(index) = BUILDS.iter().position(|b| LISTED_BUILDS.contains(b)) else {
+            return;
+        };
+        let Some((logic_dll, game_dll)) = modules(BUILDS[index]) else {
+            return;
+        };
+        let (logic, game) = (Image::mapped(&logic_dll), Image::mapped(&game_dll));
+        let catalog = table_catalog(&LOGIC_TABLE[index].1, &GAME_TABLE[index].1);
+        let resolved = sites(&logic, &game, &catalog).unwrap();
+        let lookup = logic
+            .branch_target(resolved.logic[SPAWN_GUARD_CALL])
+            .unwrap();
+        // The lookup's frame size, and the call aimed at the next byte.
+        for at in [lookup + 0x1d, resolved.logic[SPAWN_GUARD_CALL] + 1] {
+            let mut changed = logic.image.to_vec();
+            changed[at] ^= 1;
+            let image = Image {
+                image: &changed,
+                base: logic.base,
+            };
+            let error = sites(&image, &game, &catalog).unwrap_err();
+            assert!(error.contains("squad-list lookup"), "{error}");
+        }
     }
 }

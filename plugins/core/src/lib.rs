@@ -112,6 +112,18 @@ static VARIANTS: &[Variant] = &[
         game_sha: "28e091a611901ea775355d95bbd131b52e4d3ba7f90f81af839b7c2061ce83e2",
         roster_slot: 0x3d0,
     },
+    Variant {
+        build: "gog-2026-12-10",
+        logic_sha: "b86fa7d993d03231cdf4c81c86fd6a52dc21d0b8e104bdee6b495eb80e3bd6a9",
+        game_sha: "cf074576833a48a29721cf9e676ab154ae0e2970580ded3e18be1d67e7ac7114",
+        roster_slot: 0x3d0,
+    },
+    Variant {
+        build: "steam-2026-12-10",
+        logic_sha: "004485625ec6db107ea86c9a572e2c26ff863f5a8efd018b1c33cf3e25234caa",
+        game_sha: "be4321e236bda3aa443d0387a806dcdf3334a9ea82a53fb516d7c09c6c304969",
+        roster_slot: 0x3d0,
+    },
 ];
 
 /// The reference build's roster getter slot.

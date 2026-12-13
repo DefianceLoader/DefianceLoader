@@ -2,13 +2,15 @@
 //! instead of looked up by build.
 //!
 //! Each pattern in the crate root must match exactly once, the relation
-//! label's queries must sit where [`LABEL_SLOTS`] says, and every hooked site
+//! label's queries must sit where [`LABEL_QUERIES`] says, at vtable offsets
+//! that keep their distance from the own query's, and every hooked site
 //! lies inside its pattern, so a build where any of it moved or changed shape
 //! resolves to an error and the plugin installs nothing. The 2025 builds are
-//! such builds: their relation label differs.
+//! refused too: their `LogicUtilsImpl` vtable is older than
+//! [`LABEL_OWN_FLOOR`] allows.
 use crate::{
-    AMMO_CALL_AT, AMMO_PATTERN, CLICK_PATTERN, CLICK_SHOWN_CALL_AT, FILL_PATTERN, LABEL_PATTERN,
-    LABEL_SLOTS, SQUAD_CALL_AT, SQUAD_PATTERN,
+    label_query, AMMO_CALL_AT, AMMO_PATTERN, CLICK_PATTERN, CLICK_SHOWN_CALL_AT, FILL_PATTERN,
+    LABEL_OWN_AT, LABEL_OWN_FLOOR, LABEL_PATTERN, LABEL_QUERIES, SQUAD_CALL_AT, SQUAD_PATTERN,
 };
 use defiance_sites::{sig, Image, Signature};
 
@@ -39,8 +41,18 @@ pub(crate) struct Sites {
 /// The resolved sites, or why this build is not supported.
 pub(crate) fn sites(game: &Image) -> Result<Sites, String> {
     let label = game.find(&LABEL)?;
-    for (at, bytes) in LABEL_SLOTS {
-        game.expect("relation label query", label + at, bytes)?;
+    let own = game
+        .u32(label + LABEL_OWN_AT)
+        .ok_or("relation label: own query past the image")?;
+    // The 2025 builds' label has the same shape one slot lower (vt+0x618);
+    // the panel offsets the plugin reads unchecked (the reload bar's widgets)
+    // are the 2026 builds', so a vtable older than theirs is refused.
+    if own % 8 != 0 || own < LABEL_OWN_FLOOR {
+        return Err(format!("relation label: own query at vt+{own:#x}"));
+    }
+    for (at, opcode, distance) in LABEL_QUERIES {
+        let bytes = label_query(opcode, own, distance);
+        game.expect("relation label query", label + at, &bytes)?;
     }
     Ok(Sites {
         squad: game.find(&SQUAD)?,
@@ -70,6 +82,16 @@ mod tests {
                 assert!(image.starts_with(resolved.squad, &[0xff, 0x90, 0x80, 0, 0, 0]));
                 assert!(image.starts_with(resolved.ammo, &[0xff, 0x92, 0x80, 0, 0, 0]));
                 assert!(image.starts_with(resolved.click, &[0xe8]));
+                let own = if build.ends_with("2026-12-10") {
+                    0x628
+                } else {
+                    0x620
+                };
+                assert_eq!(
+                    image.u32(resolved.label + LABEL_OWN_AT),
+                    Some(own),
+                    "{build}"
+                );
             } else {
                 assert!(resolved.is_err(), "{build} is not supported");
             }
@@ -83,7 +105,7 @@ mod tests {
             return;
         };
         let resolved = sites(&Image::mapped(&game)).unwrap();
-        for at in [resolved.label + LABEL_SLOTS[2].0, resolved.fill + 1] {
+        for at in [resolved.label + LABEL_QUERIES[2].0 + 2, resolved.fill + 1] {
             let mut changed = game.image.clone();
             changed[at] ^= 1;
             let image = Image {

@@ -43,9 +43,9 @@ and restart. No installed game file is patched on disk.
 ## Supported builds
 
 The sites test resolves every `logic.dll` site on GOG 2026-09-14 / 2026-09-25 /
-2026-10-07 and Steam 2026-09-22 / 2026-09-25 / 2026-10-07, and the `world2.dll` render-node
-callbacks on the two `world2.dll` snapshots in `bin/` (GOG 2026-09-25 and
-2026-10-07). Unverified:
+2026-10-07 / 2026-12-10 and Steam 2026-09-22 / 2026-09-25 / 2026-10-07 / 2026-12-10, and the
+`world2.dll` render-node callbacks on the `world2.dll` snapshots in `bin/` (GOG 2026-09-25,
+both stores' 2026-10-07 and 2026-12-10). Unverified:
 
 - the `world2.dll` of GOG 2026-09-14 and Steam 2026-09-22 (no snapshot);
 - the December 2025 builds: their `logic.dll` sites resolve, but no

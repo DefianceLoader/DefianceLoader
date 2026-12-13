@@ -38,7 +38,7 @@ mod tests {
     use defiance_core::sites::{reference, BUILDS};
 
     /// The step and helper rvas Core's catalog resolves, in [`BUILDS`] order.
-    const TABLE: [(usize, usize); 8] = [
+    const TABLE: [(usize, usize); 10] = [
         (0x2c9e50, 0x2b45e0),
         (0x2c9ee0, 0x2b4670),
         (0x2d8500, 0x2c2860),
@@ -47,12 +47,15 @@ mod tests {
         (0x2d8590, 0x2c28f0),
         (0x2d8f40, 0x2c31a0),
         (0x2d8fd0, 0x2c3230),
+        (0x2d8f70, 0x2c31d0),
+        (0x2d9000, 0x2c3260),
     ];
 
     /// The entry bytes are where the catalog puts the sites on every build in
     /// `bin/`, the December 2025 builds included.
     #[test]
     fn the_sites_check_out_on_every_build() {
+        assert_eq!(TABLE.len(), BUILDS.len());
         for (build, (expected_step, expected_helper)) in BUILDS.iter().zip(TABLE) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");

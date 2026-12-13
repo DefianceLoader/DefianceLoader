@@ -185,7 +185,7 @@ mod tests {
 
     /// The rvas and fields the per-build hash table held before the plugin
     /// resolved them, in [`BUILDS`] order.
-    const TABLE: [(&str, [usize; COUNT], usize, usize); 8] = [
+    const TABLE: [(&str, [usize; COUNT], usize, usize); 10] = [
         (
             "gog/2025-12-23",
             [
@@ -254,6 +254,24 @@ mod tests {
             [
                 0x1d000, 0x1cf30, 0x1fe80, 0x1ae10, 0x24f4b0, 0x2c4ad0, 0x1d230, 0x2e79e0,
                 0x253820, 0x1cec0, 0x254210, 0x251aa0, 0x253d70,
+            ],
+            0xe58,
+            0xe78,
+        ),
+        (
+            "gog/2026-12-10",
+            [
+                0x1d000, 0x1cf30, 0x1fe80, 0x1ae10, 0x24aed0, 0x2bfad0, 0x1d230, 0x2e2650,
+                0x24f240, 0x1cec0, 0x24fc60, 0x24d4c0, 0x24f790,
+            ],
+            0xe58,
+            0xe78,
+        ),
+        (
+            "steam/2026-12-10",
+            [
+                0x1d000, 0x1cf30, 0x1fe80, 0x1ae10, 0x24f7c0, 0x2c4e50, 0x1d230, 0x2e79e0,
+                0x253b30, 0x1cec0, 0x254550, 0x251db0, 0x254080,
             ],
             0xe58,
             0xe78,

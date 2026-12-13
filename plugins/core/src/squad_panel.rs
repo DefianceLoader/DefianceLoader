@@ -170,7 +170,7 @@ mod tests {
 
     static TEST_FEED: SquadPanelFeedV1 = SquadPanelFeedV1 { publish, dispatch };
 
-    const TABLE: [(&str, usize); 8] = [
+    const TABLE: [(&str, usize); 10] = [
         ("gog/2025-12-23", 0x29e6c0),
         ("steam/2025-12-23", 0x2a3a50),
         ("gog/2026-09-14", 0x2a08a0),
@@ -179,6 +179,8 @@ mod tests {
         ("steam/2026-09-25", 0x2a5c60),
         ("gog/2026-10-07", 0x2af2b0),
         ("steam/2026-10-07", 0x2b4640),
+        ("gog/2026-12-10", 0x2af640),
+        ("steam/2026-12-10", 0x2b49c0),
     ];
 
     #[test]

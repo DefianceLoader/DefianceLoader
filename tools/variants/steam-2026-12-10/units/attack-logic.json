@@ -1,0 +1,53 @@
+{
+ "unit_schema": 1,
+ "name": "attack-logic",
+ "plugin": "attack",
+ "module": "logic.dll",
+ "source_sha256": "004485625ec6db107ea86c9a572e2c26ff863f5a8efd018b1c33cf3e25234caa",
+ "unit_bytes": 525,
+ "code_offset": 0,
+ "cells": [],
+ "writes": [
+  {
+   "kind": "call",
+   "rva": 4534245,
+   "before": "488b442450",
+   "tail": "",
+   "stock": 0,
+   "entry": 0,
+   "label": "attack_members"
+  }
+ ],
+ "fixups": [],
+ "natives": [],
+ "anchors": [],
+ "sites": [
+  {
+   "site_name": "attack_members",
+   "site_start": 4534245,
+   "site_group": 4531376,
+   "site_pattern": "488b442450488b304885f6740e488b761048897424384885f6",
+   "site_offset": 0
+  }
+ ],
+ "verified_sha": "",
+ "labels": {
+  "attack_members": 0,
+  "capable_members": 49,
+  "capable_next": 147,
+  "capable_keep": 240,
+  "capable_packed": 249,
+  "capable_done": 252,
+  "selected_members": 266,
+  "filter_members": 269,
+  "count_members": 295,
+  "counted_members": 320,
+  "pack_members": 338,
+  "next_member": 366,
+  "left_behind_member": 371,
+  "keep_members": 455,
+  "packed_members": 458,
+  "member_selected": 475,
+  "no_selection": 518
+ }
+}

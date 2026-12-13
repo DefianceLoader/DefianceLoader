@@ -35,6 +35,7 @@ mod tests {
     fn expected(build: &str) -> usize {
         match build {
             "gog/2026-10-07" | "steam/2026-10-07" => 0x191c50,
+            "gog/2026-12-10" | "steam/2026-12-10" => 0x1919f0,
             _ => 0x18d7a0,
         }
     }

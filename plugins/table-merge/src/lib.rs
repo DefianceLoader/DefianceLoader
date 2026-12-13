@@ -33,8 +33,8 @@ unsafe fn enabled(api: &Api) -> Result<bool, String> {
     defiance_plugin::boolean(api, ID, "enabled").map_err(|error| error.to_string())
 }
 
-/// galileo.dll's base and the ANSI and UTF-8 dispatchers' rvas in it.
-unsafe fn resolve(api: &Api) -> Result<(*mut u8, [usize; 2]), InstallError> {
+/// galileo.dll's base and the ANSI and UTF-8 dispatchers in it.
+unsafe fn resolve(api: &Api) -> Result<(*mut u8, [sites::Dispatcher; 2]), InstallError> {
     let base = (api.module_base)(c"galileo.dll".as_ptr()).cast::<u8>();
     if base.is_null() {
         return Err(InstallError::UnsupportedBuild(
@@ -86,7 +86,7 @@ unsafe fn install(api: &Api) -> Result<String, InstallError> {
     // so patches apply last-listed first and the first-listed one wins.
     let mut mods = read_mods().map_err(InstallError::Failed)?;
     mods.reverse();
-    let (base, rvas) = resolve(api)?;
+    let (base, found) = resolve(api)?;
     let zfs = resolve_zfs(api);
     if !native::find_heap() {
         return Err(InstallError::Failed(
@@ -101,11 +101,11 @@ unsafe fn install(api: &Api) -> Result<String, InstallError> {
         native::provide_ansi as *mut c_void,
         native::provide_utf8 as *mut c_void,
     ];
-    for (site, rva) in rvas.into_iter().enumerate() {
+    for (site, dispatcher) in found.into_iter().enumerate() {
         if (api.hook_exact)(
-            base.add(rva).cast(),
+            base.add(dispatcher.rva).cast(),
             detours[site],
-            sites::ENTRY_BEFORE.len(),
+            dispatcher.entry.len(),
             native::ORIGINALS[site].as_ptr(),
         ) != 0
         {
@@ -149,7 +149,7 @@ unsafe fn install(api: &Api) -> Result<String, InstallError> {
     };
     Ok(format!(
         "table merge installed (galileo+{:#x}, +{:#x}): {count} enabled mods, the first in mods.json wins; applied in order: {list}; {diffs}",
-        rvas[0], rvas[1]
+        found[0].rva, found[1].rva
     ))
 }
 
@@ -170,14 +170,14 @@ pub unsafe extern "C" fn defiance_patch_contract_v1(api: *const Api) -> *const P
         vec![]
     } else {
         match resolve(host) {
-            Ok((_, rvas)) => {
-                let mut patches: Vec<_> = rvas
+            Ok((_, found)) => {
+                let mut patches: Vec<_> = found
                     .into_iter()
-                    .map(|rva| defiance_plugin::contract::Patch {
+                    .map(|dispatcher| defiance_plugin::contract::Patch {
                         module: c"galileo.dll",
-                        rva,
+                        rva: dispatcher.rva,
                         kind: PATCH_KIND_ENTRY,
-                        before: sites::ENTRY_BEFORE.to_vec(),
+                        before: dispatcher.entry.to_vec(),
                         after: None,
                     })
                     .collect();

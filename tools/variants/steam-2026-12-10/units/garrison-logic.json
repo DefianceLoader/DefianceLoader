@@ -1,0 +1,459 @@
+{
+ "unit_schema": 1,
+ "name": "garrison-logic",
+ "plugin": "garrison",
+ "module": "logic.dll",
+ "source_sha256": "004485625ec6db107ea86c9a572e2c26ff863f5a8efd018b1c33cf3e25234caa",
+ "unit_bytes": 1342,
+ "code_offset": 0,
+ "cells": [],
+ "writes": [
+  {
+   "kind": "call",
+   "rva": 294867,
+   "before": "ff90e800000084c0745f2bf7785b",
+   "tail": "909090909090909090",
+   "stock": 0,
+   "entry": 829,
+   "label": "vehicle_capacity_command"
+  },
+  {
+   "kind": "call",
+   "rva": 414789,
+   "before": "482bc8492bce",
+   "tail": "90",
+   "stock": 0,
+   "entry": 620,
+   "label": "building_capacity_subtract"
+  },
+  {
+   "kind": "call",
+   "rva": 415782,
+   "before": "4c3bff7544",
+   "tail": "",
+   "stock": 0,
+   "entry": 581,
+   "label": "building_reserve_occupant"
+  },
+  {
+   "kind": "call",
+   "rva": 716573,
+   "before": "e82e62fbff",
+   "tail": "",
+   "stock": 0,
+   "entry": 432,
+   "label": "building_capacity_approach"
+  },
+  {
+   "kind": "call",
+   "rva": 733443,
+   "before": "e84820fbff",
+   "tail": "",
+   "stock": 0,
+   "entry": 460,
+   "label": "building_capacity_enter"
+  },
+  {
+   "kind": "call",
+   "rva": 845306,
+   "before": "ff90e8000000",
+   "tail": "90",
+   "stock": 0,
+   "entry": 812,
+   "label": "vehicle_capacity_cursor"
+  },
+  {
+   "kind": "call",
+   "rva": 1069843,
+   "before": "ff90e8000000",
+   "tail": "90",
+   "stock": 0,
+   "entry": 781,
+   "label": "vehicle_capacity_enter"
+  },
+  {
+   "kind": "call",
+   "rva": 1071699,
+   "before": "ff90e8000000",
+   "tail": "90",
+   "stock": 0,
+   "entry": 798,
+   "label": "vehicle_capacity_arrive"
+  },
+  {
+   "kind": "call",
+   "rva": 1072505,
+   "before": "488bceffd5",
+   "tail": "",
+   "stock": 0,
+   "entry": 978,
+   "label": "vehicle_exit_seat"
+  },
+  {
+   "kind": "call",
+   "rva": 1106359,
+   "before": "ff9080000000",
+   "tail": "90",
+   "stock": 0,
+   "entry": 1011,
+   "label": "vehicle_exit_point"
+  },
+  {
+   "kind": "call",
+   "rva": 1106694,
+   "before": "488b78504885ff",
+   "tail": "9090",
+   "stock": 0,
+   "entry": 28,
+   "label": "building_exit_point"
+  },
+  {
+   "kind": "call",
+   "rva": 1108016,
+   "before": "488b58504885db",
+   "tail": "9090",
+   "stock": 0,
+   "entry": 40,
+   "label": "building_exit_target"
+  },
+  {
+   "kind": "call",
+   "rva": 1121759,
+   "before": "e86c33f5ff",
+   "tail": "",
+   "stock": 0,
+   "entry": 355,
+   "label": "building_capacity_command"
+  },
+  {
+   "kind": "call",
+   "rva": 1122219,
+   "before": "e8a031f5ff",
+   "tail": "",
+   "stock": 0,
+   "entry": 355,
+   "label": "building_capacity_command"
+  },
+  {
+   "kind": "call",
+   "rva": 1144390,
+   "before": "488b58504885db",
+   "tail": "9090",
+   "stock": 0,
+   "entry": 40,
+   "label": "building_exit_target"
+  },
+  {
+   "kind": "call",
+   "rva": 1152808,
+   "before": "488b014883c4205b48ffa0e8030000",
+   "tail": "4883c4205bc3cccccccc",
+   "stock": 0,
+   "entry": 1218,
+   "label": "vehicle_transport_query"
+  },
+  {
+   "kind": "call",
+   "rva": 3321492,
+   "before": "488b58504885db",
+   "tail": "9090",
+   "stock": 0,
+   "entry": 40,
+   "label": "building_exit_target"
+  },
+  {
+   "kind": "call",
+   "rva": 4528488,
+   "before": "c6879e02000000",
+   "tail": "9090",
+   "stock": 0,
+   "entry": 640,
+   "label": "vehicle_board_members"
+  },
+  {
+   "kind": "call",
+   "rva": 4537341,
+   "before": "498b7d004885ff",
+   "tail": "9090",
+   "stock": 0,
+   "entry": 0,
+   "label": "garrison_members"
+  }
+ ],
+ "fixups": [
+  {
+   "kind": "rel32",
+   "offset": 405,
+   "target": 414032
+  },
+  {
+   "kind": "rel32",
+   "offset": 559,
+   "target": 414032
+  },
+  {
+   "kind": "rel32",
+   "offset": 616,
+   "target": 415855
+  },
+  {
+   "kind": "rel32",
+   "offset": 974,
+   "target": 294972
+  },
+  {
+   "kind": "rel32",
+   "offset": 1007,
+   "target": 1072571
+  },
+  {
+   "kind": "rel32",
+   "offset": 1195,
+   "target": 368976
+  },
+  {
+   "kind": "rel32",
+   "offset": 1214,
+   "target": 1106853
+  }
+ ],
+ "natives": [],
+ "anchors": [],
+ "sites": [
+  {
+   "site_name": "garrison_members",
+   "site_start": 4537341,
+   "site_group": 4531376,
+   "site_pattern": "498b7d004885ff7409488b7f104885ff7503498bfe498bf6",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_exit_point",
+   "site_start": 1106694,
+   "site_group": 1105920,
+   "site_pattern": "488b78504885ff0f84????????4c8b7740488b7f38493bfe",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_exit_target",
+   "site_start": 1108016,
+   "site_group": 1107520,
+   "site_pattern": "488b58504885db0f84????????488b7340488b5b38483bde",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_facing_direct",
+   "site_start": 1144390,
+   "site_group": 1144272,
+   "site_pattern": "488b58504885db0f84????????4c8b7340488b5b38493bde",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_facing_command",
+   "site_start": 3321492,
+   "site_group": 3320464,
+   "site_pattern": "488b58504885db0f84????????4c8b6340488b5b38493bdc",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_capacity_command",
+   "site_start": 1121759,
+   "site_group": 1121136,
+   "site_pattern": "e8????????84c07462488beb488b0780bc2450010000007422",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_capacity_transfer",
+   "site_start": 1122219,
+   "site_group": 1121952,
+   "site_pattern": "e8????????488b9c24d00000004881c4c00000005fc3488b9c24d0000000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_capacity_approach",
+   "site_start": 716573,
+   "site_group": 714848,
+   "site_pattern": "e8????????84c00f85????????41c74720030000004885ff",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_capacity_enter",
+   "site_start": 733443,
+   "site_group": 733088,
+   "site_pattern": "e8????????84c00f84????????498bbe180300004885ff7409",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_reserve_occupant",
+   "site_start": 415782,
+   "site_group": 414976,
+   "site_pattern": "4c3bff7544488d8d88010000488d5310e8????????488b3b",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_capacity_subtract",
+   "site_start": 414789,
+   "site_group": 414032,
+   "site_pattern": "482bc8492bce483b4d770f93c34d85e4743b4d2bfc4983e7f8",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_board_members",
+   "site_start": 4528488,
+   "site_group": 4527904,
+   "site_pattern": "c6879e0200000033ed4d85f60f84????????488b9c2420010000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_capacity_enter",
+   "site_start": 1069843,
+   "site_group": 1069504,
+   "site_pattern": "ff90e800000084c00f84????????498b5e704885db7409488b5b10",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_capacity_arrive",
+   "site_start": 1071699,
+   "site_group": 1071676,
+   "site_pattern": "ff90e800000084c00f84????????488b7d704885ff7409488b7f10",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_capacity_cursor",
+   "site_start": 845306,
+   "site_group": 845170,
+   "site_pattern": "ff90e800000084c0741b488b9c24d0000000b001488bb424d8000000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_capacity_command",
+   "site_start": 294867,
+   "site_group": 293504,
+   "site_pattern": "ff90e800000084c0745f2bf7785b498b14244885d27409488b5210",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_exit_seat",
+   "site_start": 1072505,
+   "site_group": 1071984,
+   "site_pattern": "488bceffd5488b4b104885c97412488b49104885c97409488b01",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_exit_point",
+   "site_start": 1106359,
+   "site_group": 1105920,
+   "site_pattern": "ff90800000004c8be84889457f498b0c24488b596048895d77",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_transport_query",
+   "site_start": 1152806,
+   "site_group": 1152752,
+   "site_pattern": "740f488b014883c4205b48ffa0e803000033c04883c4205bc3",
+   "site_offset": 2
+  },
+  {
+   "site_name": "building_has_places",
+   "site_start": 414032,
+   "site_group": 414032,
+   "site_pattern": "48895c24104c8944241848894c24085556574154415541564157488d6c24d94881eca0000000498bf8",
+   "site_offset": 0
+  },
+  {
+   "site_name": "building_reserve_next",
+   "site_start": 415855,
+   "site_group": 414976,
+   "site_pattern": "488b1beb42488b3b488b4308488938488b0b488b43084889410848ff8da0010000488b4b104885c9740d834108ff7507488b01ff501090ba18000000488bcbe8????????488bdf483b9d980100000f85????????",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_command_skip",
+   "site_start": 294961,
+   "site_group": 293504,
+   "site_pattern": "e9????????33db33ffeb888b7567e9????????e8????????cc",
+   "site_offset": 11
+  },
+  {
+   "site_name": "vehicle_exit_refused",
+   "site_start": 1072571,
+   "site_group": 1071984,
+   "site_pattern": "c7432805000000eb07c7432804000000488b9c24a8000000",
+   "site_offset": 0
+  },
+  {
+   "site_name": "vehicle_exit_formation",
+   "site_start": 1106853,
+   "site_group": 1105920,
+   "site_pattern": "488b7daf483bfb0f84????????4c8d4dc74d8bc7488d55af",
+   "site_offset": 0
+  },
+  {
+   "site_name": "member_vector_insert",
+   "site_start": 368976,
+   "site_group": 368976,
+   "site_pattern": "405355415541574883ec28488b41084c8bfa488b11498bef482bea482bc24d8be848c1fd03",
+   "site_offset": 0
+  }
+ ],
+ "verified_sha": "",
+ "labels": {
+  "garrison_members": 0,
+  "building_exit_point": 28,
+  "building_exit_target": 40,
+  "building_facing_command": 40,
+  "building_facing_direct": 40,
+  "occupant_view": 52,
+  "no_occupant_view": 85,
+  "entering_members": 88,
+  "selected_members": 96,
+  "filter_members": 99,
+  "count_members": 125,
+  "counted_members": 150,
+  "pack_members": 168,
+  "next_member": 196,
+  "left_behind_member": 201,
+  "keep_members": 285,
+  "packed_members": 288,
+  "member_selected": 305,
+  "no_selection": 348,
+  "building_capacity_command": 355,
+  "building_capacity_transfer": 355,
+  "capacity_candidate": 381,
+  "next_capacity_candidate": 413,
+  "no_capacity": 422,
+  "capacity_done": 424,
+  "building_capacity_approach": 432,
+  "building_capacity_enter": 460,
+  "capacity_state_owner": 490,
+  "no_owner_capacity": 570,
+  "owner_capacity_done": 574,
+  "building_reserve_occupant": 581,
+  "reserve_other_occupant": 610,
+  "building_capacity_subtract": 620,
+  "capacity_zero": 631,
+  "vehicle_board_members": 640,
+  "vehicle_owner_only": 672,
+  "vehicle_owner_done": 761,
+  "vehicle_capacity_enter": 781,
+  "vehicle_capacity_arrive": 798,
+  "vehicle_capacity_cursor": 812,
+  "vehicle_cursor_native": 823,
+  "vehicle_capacity_command": 829,
+  "vehicle_command_partial": 895,
+  "vehicle_command_skip": 969,
+  "vehicle_exit_seat": 978,
+  "vehicle_exit_refused": 1001,
+  "vehicle_exit_point": 1011,
+  "vehicle_exit_native": 1071,
+  "vehicle_exit_members": 1088,
+  "vehicle_exit_next": 1109,
+  "vehicle_exit_take": 1162,
+  "vehicle_exit_grow": 1186,
+  "vehicle_exit_skip": 1199,
+  "vehicle_exit_formation": 1205,
+  "vehicle_transport_query": 1218,
+  "vehicle_transport_member": 1283,
+  "vehicle_transport_done": 1331
+ }
+}

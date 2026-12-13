@@ -391,11 +391,12 @@ mod tests {
     use super::*;
     use defiance_core::sites::{reference, BUILDS};
 
-    /// The rvas and offsets the per-build table held before the plugin
-    /// resolved them, in [`BUILDS`] order: tick, deployment, query, choose,
+    /// The rvas and offsets in [`BUILDS`] order (the per-build table's values
+    /// for the builds it covered, the resolver's verified answers for later
+    /// ones): tick, deployment, query, choose,
     /// command, setter, range, shared refresh, move acquire, candidate query,
     /// capable, ui, gunner count, gunner get.
-    const TABLE: [[usize; 14]; 7] = [
+    const TABLE: [[usize; 14]; 10] = [
         [
             0x2999c0, 0x2989a0, 0x2980d0, 0x2982b0, 0x297740, 0x28a030, 0x28f860, 0x297c20,
             0xe0350, 0x10a2c0, 0x10b2f0, 0x23f7df, 0x130, 0x120,
@@ -424,6 +425,18 @@ mod tests {
             0x2a8630, 0x2a7610, 0x2a6d40, 0x2a6f20, 0x2a63b0, 0x298dd0, 0x29e600, 0x2a6890,
             0xe82a0, 0x111010, 0x112600, 0x24ddbf, 0x140, 0x130,
         ],
+        [
+            0x2a86c0, 0x2a76a0, 0x2a6dd0, 0x2a6fb0, 0x2a6440, 0x298e60, 0x29e690, 0x2a6920,
+            0xe8330, 0x1110a0, 0x112690, 0x2526af, 0x140, 0x130,
+        ],
+        [
+            0x2a8660, 0x2a7640, 0x2a6d70, 0x2a6f50, 0x2a63e0, 0x298e00, 0x29e630, 0x2a68c0,
+            0xe8280, 0x110ff0, 0x1125e0, 0x24e0cf, 0x140, 0x130,
+        ],
+        [
+            0x2a86f0, 0x2a76d0, 0x2a6e00, 0x2a6fe0, 0x2a6470, 0x298e90, 0x29e6c0, 0x2a6950,
+            0xe8310, 0x111080, 0x112670, 0x2529bf, 0x140, 0x130,
+        ],
     ];
 
     /// Core's "strong reference release" rva on the reference build; the
@@ -431,8 +444,8 @@ mod tests {
     const RELEASE_RVA: usize = 0x23ed0;
 
     /// Core's "ammo menu redraw" rva per build, in [`BUILDS`] order.
-    const REDRAW_RVAS: [usize; 8] = [
-        0x3ed10, 0x3ed10, 0x3eeb0, 0x3eeb0, 0x3eeb0, 0x3eeb0, 0x3efc0, 0x3efc0,
+    const REDRAW_RVAS: [usize; 10] = [
+        0x3ed10, 0x3ed10, 0x3eeb0, 0x3eeb0, 0x3eeb0, 0x3eeb0, 0x3efc0, 0x3efc0, 0x3efc0, 0x3efc0,
     ];
 
     fn table(sites: &Sites) -> [usize; 14] {
@@ -456,6 +469,8 @@ mod tests {
 
     #[test]
     fn sites_resolve_where_the_build_table_had_them() {
+        assert_eq!(TABLE.len(), BUILDS.len());
+        assert_eq!(REDRAW_RVAS.len(), BUILDS.len());
         for ((build, expected), redraw) in BUILDS.iter().zip(TABLE).zip(REDRAW_RVAS) {
             let (Some(logic), Some(game)) =
                 (reference(build, "logic.dll"), reference(build, "game.dll"))
@@ -501,7 +516,7 @@ mod tests {
 
     /// The weapon-record guards per build, in [`BUILDS`] order, as (site,
     /// skip) in [`GUARDS`] order.
-    const GUN_GUARDS: [[(usize, usize); 6]; 8] = [
+    const GUN_GUARDS: [[(usize, usize); 6]; 10] = [
         [
             (0x28b567, 0x28b6a9),
             (0x28b609, 0x28b683),
@@ -566,10 +581,28 @@ mod tests {
             (0x29ae58, 0x29aead),
             (0x299da4, 0x299f04),
         ],
+        [
+            (0x29a337, 0x29a479),
+            (0x29a3d9, 0x29a453),
+            (0x29a5f1, 0x29a65a),
+            (0x29a8ca, 0x29a948),
+            (0x29adf8, 0x29ae4d),
+            (0x299d44, 0x299ea4),
+        ],
+        [
+            (0x29a3c7, 0x29a509),
+            (0x29a469, 0x29a4e3),
+            (0x29a681, 0x29a6ea),
+            (0x29a95a, 0x29a9d8),
+            (0x29ae88, 0x29aedd),
+            (0x299dd4, 0x299f34),
+        ],
     ];
 
     #[test]
     fn the_gun_guards_resolve_on_every_build() {
+        assert_eq!(GUN_GUARDS.len(), BUILDS.len());
+        assert_eq!(REDRAW_RVAS.len(), BUILDS.len());
         for ((build, expected), redraw) in BUILDS.iter().zip(GUN_GUARDS).zip(REDRAW_RVAS) {
             let (Some(logic), Some(game)) =
                 (reference(build, "logic.dll"), reference(build, "game.dll"))

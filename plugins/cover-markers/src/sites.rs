@@ -273,13 +273,15 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
 
-    const BUILDS: [&str; 6] = [
+    const BUILDS: [&str; 8] = [
         "gog/2026-09-14",
         "gog/2026-09-25",
         "steam/2026-09-22",
         "steam/2026-09-25",
         "gog/2026-10-07",
         "steam/2026-10-07",
+        "gog/2026-12-10",
+        "steam/2026-12-10",
     ];
     /// The 2026-09-25 world2.dll; GOG and Steam 2026-09-25 ship the same file.
     const WORLD: &str = "gog/2026-09-25";

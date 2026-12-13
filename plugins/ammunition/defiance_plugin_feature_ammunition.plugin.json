@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "defiance.ammunition",
   "dll": "defiance_plugin_feature_ammunition.dll",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "abi": 5,
   "patch_contract": true,
   "group": "weapons",

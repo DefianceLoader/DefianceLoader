@@ -4,8 +4,10 @@
 //! Each signature is the whole function (up to 512 bytes) with only rel32
 //! branches and RIP displacements wildcarded, so the facet offsets
 //! [`crate::native`] writes are fixed: a build that moved one does not match,
-//! and nothing is hooked. They resolve in the 2026 builds; the December 2025
-//! builds differ and are not supported.
+//! and nothing is hooked. The visuals also wildcard the three render-object
+//! vtable slots they call through, which the plugin never touches and which
+//! gog/2026-12-10 moved by 8. They resolve in the 2026 builds; the December
+//! 2025 builds differ and are not supported.
 use defiance_sites::{sig, Image, Signature};
 
 /// Core's name for the cell lookup the native readers call.
@@ -135,7 +137,7 @@ const AMMO_QUERY: Signature = sig(
 const AMMO_VISUAL: Signature = sig(
     "the ammo supply visual",
     &[(
-        "48895c2408488974241048897c241841564883ec304883795000488bf9742c488b4928488b01ff5068488bc8488b10ff5238488b5750488bc84c8b0041ff909808000048c7475000000000488b4f28488b01ff5068488bc8488b10ff52384c8bf0488b08488b9990080000e8????????488b5728498bce4c8d8020010000ffd38b4f5c4889475089483c488b5f104885db7469488b5b104885db7460488b03ba10000000488bcbff909800000084c07421488bd3488d4c2420e8????????f30f10442420f30f104c2428f30f10542424eb42488b03488bcbff90b0000000488b084885c97416488b01ff5058f30f105004f30f104808f30f1000eb18f30f1015????????f30f100d????????f30f1005????????488b4750498bcef30f114030f30f115034f30f114838498b064c8b4750488b5728488b5c2440488b742448488b7c24504883c430415e48ffa0a0080000",
+        "48895c2408488974241048897c241841564883ec304883795000488bf9742c488b4928488b01ff5068488bc8488b10ff5238488b5750488bc84c8b0041ff90????????48c7475000000000488b4f28488b01ff5068488bc8488b10ff52384c8bf0488b08488b99????????e8????????488b5728498bce4c8d8020010000ffd38b4f5c4889475089483c488b5f104885db7469488b5b104885db7460488b03ba10000000488bcbff909800000084c07421488bd3488d4c2420e8????????f30f10442420f30f104c2428f30f10542424eb42488b03488bcbff90b0000000488b084885c97416488b01ff5058f30f105004f30f104808f30f1000eb18f30f1015????????f30f100d????????f30f1005????????488b4750498bcef30f114030f30f115034f30f114838498b064c8b4750488b5728488b5c2440488b742448488b7c24504883c430415e48ffa0????????",
         0,
     )],
 );
@@ -151,7 +153,7 @@ const FUEL_REFRESH: Signature = sig(
 const FUEL_VISUAL: Signature = sig(
     "the fuel supply visual",
     &[(
-        "48895c2408488974241048897c241841564883ec304883797000488bf9742c488b4940488b01ff5068488bc8488b10ff5238488b5770488bc84c8b0041ff909808000048c7477000000000488b4f40488b01ff5068488bc8488b10ff52384c8bf0488b08488b9990080000e8????????488b5740498bce4c8d8000010000ffd38b4f784889477089483c488b5f104885db7469488b5b104885db7460488b03ba10000000488bcbff909800000084c07421488bd3488d4c2420e8????????f30f10442420f30f104c2428f30f10542424eb42488b03488bcbff90b0000000488b084885c97416488b01ff5058f30f105004f30f104808f30f1000eb18f30f1015????????f30f100d????????f30f1005????????488b4770498bcef30f114030f30f115034f30f114838498b064c8b4770488b5740488b5c2440488b742448488b7c24504883c430415e48ffa0a0080000",
+        "48895c2408488974241048897c241841564883ec304883797000488bf9742c488b4940488b01ff5068488bc8488b10ff5238488b5770488bc84c8b0041ff90????????48c7477000000000488b4f40488b01ff5068488bc8488b10ff52384c8bf0488b08488b99????????e8????????488b5740498bce4c8d8000010000ffd38b4f784889477089483c488b5f104885db7469488b5b104885db7460488b03ba10000000488bcbff909800000084c07421488bd3488d4c2420e8????????f30f10442420f30f104c2428f30f10542424eb42488b03488bcbff90b0000000488b084885c97416488b01ff5058f30f105004f30f104808f30f1000eb18f30f1015????????f30f100d????????f30f1005????????488b4770498bcef30f114030f30f115034f30f114838498b064c8b4770488b5740488b5c2440488b742448488b7c24504883c430415e48ffa0????????",
         0,
     )],
 );
@@ -178,9 +180,10 @@ mod tests {
     use defiance_core::sites::{reference, BUILDS_2026};
 
     /// Each build's sites, in [`BUILDS_2026`] order, as mapped by hand from
-    /// Steam 2026-09-25: reader, lookup, ammo query, ammo visual, fuel
-    /// refresh, fuel visual, spares query, global radius.
-    const EXPECTED: [[usize; 8]; 6] = [
+    /// Steam 2026-09-25 (the 2026-12-10 rows are the resolver's, diffed
+    /// against the 2026-10-07 functions): reader, lookup, ammo query, ammo
+    /// visual, fuel refresh, fuel visual, spares query, global radius.
+    const EXPECTED: [[usize; 8]; 8] = [
         [
             0x3b6540, 0x3bbad0, 0x120470, 0x120610, 0x35ece0, 0x35f000, 0x439580, 0x874f3c,
         ],
@@ -199,10 +202,17 @@ mod tests {
         [
             0x3ba1d0, 0x3bf760, 0x120500, 0x1206a0, 0x3627a0, 0x362ac0, 0x43d6a0, 0x87bf9c,
         ],
+        [
+            0x3ba250, 0x3bf7e0, 0x120450, 0x1205f0, 0x362820, 0x362b40, 0x43d720, 0x87bf3c,
+        ],
+        [
+            0x3ba2e0, 0x3bf870, 0x1204e0, 0x120680, 0x3628b0, 0x362bd0, 0x43d7b0, 0x87bfdc,
+        ],
     ];
 
     #[test]
     fn the_sites_resolve_in_every_2026_build() {
+        assert_eq!(EXPECTED.len(), BUILDS_2026.len());
         for (build, expected) in BUILDS_2026.iter().zip(EXPECTED) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");

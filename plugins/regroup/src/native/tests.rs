@@ -973,7 +973,7 @@ fn factory_fallback_preserves_requested_name_only_during_regroup() {
     }
     unsafe {
         let (p, _) = fixture();
-        SPAWN_FALLBACK.store(assign as *const () as usize, Ordering::Relaxed);
+        SPAWN_GUARD.store(assign as *const () as usize, Ordering::Relaxed);
         let dst = alloc(32);
         let src = alloc(32);
         set(dst, 0, 123);
@@ -986,6 +986,28 @@ fn factory_fallback_preserves_requested_name_only_during_regroup() {
         assert_eq!(keep_requested_species(dst, src, 3), dst);
         assert_eq!(q(dst, 0), 456);
         assert!(EVENTS.with(|v| v.borrow().contains(&"fallback_assign")));
+    }
+}
+
+#[test]
+fn factory_list_lookup_accepts_requested_name_only_during_regroup() {
+    unsafe extern "C" fn listed(_: usize, _: usize, name: usize) -> bool {
+        event("list_lookup");
+        q(name, 0) == 1
+    }
+    unsafe {
+        let (p, _) = fixture();
+        SPAWN_GUARD.store(listed as *const () as usize, Ordering::Relaxed);
+        let name = alloc(32);
+        set(name, 0, 0);
+        CONTEXT.with(|v| *v.borrow_mut() = Some(p));
+        assert!(list_requested_species(0, 0, name));
+        assert!(EVENTS.with(|v| v.borrow().is_empty()));
+        CONTEXT.with(|v| *v.borrow_mut() = None);
+        assert!(!list_requested_species(0, 0, name));
+        assert!(EVENTS.with(|v| v.borrow().contains(&"list_lookup")));
+        set(name, 0, 1);
+        assert!(list_requested_species(0, 0, name));
     }
 }
 

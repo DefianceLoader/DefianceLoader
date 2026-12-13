@@ -40,7 +40,8 @@ def resolve(module,source,at):
     return matches[0]+at-start
 
 # The builds by the index of the generated tables.
-BUILDS=("gog-2025-12-23", "steam-2025-12-23", "gog-2026-09-14", "steam-2026-09-22", "gog-2026-09-25", "steam-2026-09-25")
+BUILDS=("gog-2025-12-23", "steam-2025-12-23", "gog-2026-09-14", "steam-2026-09-22", "gog-2026-09-25", "steam-2026-09-25",
+        "gog-2026-10-07", "steam-2026-10-07", "gog-2026-12-10", "steam-2026-12-10")
 PATHS={i:builds.build(n).game for i,n in enumerate(BUILDS)}
 LOGIC={i:builds.build(n).logic for i,n in enumerate(BUILDS)}
 # Per build: the class offsets and the last patched instruction's rva, as
@@ -48,17 +49,21 @@ LOGIC={i:builds.build(n).logic for i,n in enumerate(BUILDS)}
 OFFSETS=tuple(dict(roster=r,gunner_count=c,gunner_get=g,pool_get=p,ai_set=a,tooltip=t)
     for r,c,g,p,a,t in [(0x3b8,0x130,0x120,0x1b8,0x3e0,0x238),(0x3b8,0x130,0x120,0x1b8,0x3e0,0x258),
                           (0x3d0,0x140,0x130,0x1c8,0x3f8,0x238),(0x3d0,0x140,0x130,0x1c8,0x3f8,0x258),
+                          (0x3d0,0x140,0x130,0x1c8,0x3f8,0x238),(0x3d0,0x140,0x130,0x1c8,0x3f8,0x258),
+                          (0x3d0,0x140,0x130,0x1c8,0x3f8,0x238),(0x3d0,0x140,0x130,0x1c8,0x3f8,0x258),
                           (0x3d0,0x140,0x130,0x1c8,0x3f8,0x238),(0x3d0,0x140,0x130,0x1c8,0x3f8,0x258)])
-LAST_SITE=(0x4b6af9,0x4bd3d9,0x4b8ee9,0x4bf889,0x4b8ef9,0x4bf899)
+LAST_SITE=(0x4b6af9,0x4bd3d9,0x4b8ee9,0x4bf889,0x4b8ef9,0x4bf899,0x4c81a9,0x4ceac9,0x4c8629,0x4cef39)
 SITE_COUNT=53
 # The GUI-owner store after loading scripts/ui/AmmoTooltip.txt and assigning
 # AmmunitionTooltipWindow's vtable. This is independently audited per build;
 # executing the actual LEA prevents the fixture from inventing the field.
-TOOLTIP_STORE=(0x2462ee,0x24ad1e,0x24762e,0x24c08e,0x24762e,0x24c08e)
+TOOLTIP_STORE=(0x2462ee,0x24ad1e,0x24762e,0x24c08e,0x24762e,0x24c08e,0x2548ee,0x25931e,0x254c2e,0x25965e)
 # Core's game-symbol catalog per build: (ammo menu redraw, widget move,
 # progress bar clip).
 SYMBOLS=((0x3ed10,0x2d1920,0x2c3380),(0x3ed10,0x2d6cb0,0x2c8710),(0x3eeb0,0x2d3ab0,0x2c5400),
-         (0x3eeb0,0x2d8e70,0x2ca7c0),(0x3eeb0,0x2d3ab0,0x2c5400),(0x3eeb0,0x2d8e70,0x2ca7c0))
+         (0x3eeb0,0x2d8e70,0x2ca7c0),(0x3eeb0,0x2d3ab0,0x2c5400),(0x3eeb0,0x2d8e70,0x2ca7c0),
+         (0x3efc0,0x2e2650,0x2d3e10),(0x3efc0,0x2e79e0,0x2d91a0),(0x3efc0,0x2e2ab0,0x2d40c0),
+         (0x3efc0,0x2e7e30,0x2d9440))
 # The AmmunitionMenu constructor slice (reference game.dll+0x3df21..0x3df62),
 # no relative operands, so the same bytes locate it in any build.
 CONSTRUCTOR=("488b9620010000488b820801000048898618010000488b8a18010000"
@@ -471,7 +476,7 @@ def case(build_index,columns,combined=False):
         # This is deliberately not pq(menu+128/130, ...): that old fixture
         # mirrored the production bug and masked a mission-load crash.
         owner=alloc(max(0x160,LOFF["tooltip"]+8))
-        owner_shift=0x20 if build_index in (1,3,5) else 0
+        owner_shift=0x20 if BUILDS[build_index].startswith("steam") else 0
         pq(owner+0x100+owner_shift,world)
         pq(owner+0x118+owner_shift,context)
         pq(menu+0x120,owner)

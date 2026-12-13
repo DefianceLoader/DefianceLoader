@@ -287,18 +287,22 @@ mod tests {
     use defiance_core::sites::{reference, BUILDS_2026};
 
     /// Each build's game.dll sites, in [`BUILDS_2026`] order, as mapped by hand
-    /// from Steam 2026-09-25: factory, image, clip, attach, bind.
-    const GAME_EXPECTED: [[usize; 5]; 6] = [
+    /// from Steam 2026-09-25 (the 2026-12-10 rows are the resolver's, with the clip
+    /// from Core's catalog signature): factory, image, clip, attach, bind.
+    const GAME_EXPECTED: [[usize; 5]; 8] = [
         [0x2aef60, 0x2c5590, 0x2c5400, 0x2d5680, 0x2afa60],
         [0x2b4320, 0x2ca950, 0x2ca7c0, 0x2daa40, 0x2b4e20],
         [0x2aef60, 0x2c5590, 0x2c5400, 0x2d5680, 0x2afa60],
         [0x2b4320, 0x2ca950, 0x2ca7c0, 0x2daa40, 0x2b4e20],
         [0x2bd970, 0x2d3fa0, 0x2d3e10, 0x2e4230, 0x2be470],
         [0x2c2d00, 0x2d9330, 0x2d91a0, 0x2e95c0, 0x2c3800],
+        [0x2bdd00, 0x2d4250, 0x2d40c0, 0x2e4720, 0x2be800],
+        [0x2c3080, 0x2d95d0, 0x2d9440, 0x2e9aa0, 0x2c3b80],
     ];
 
     #[test]
     fn the_game_sites_resolve_in_every_2026_build() {
+        assert_eq!(GAME_EXPECTED.len(), BUILDS_2026.len());
         for (build, [factory, image, clip, attach, bind]) in BUILDS_2026.iter().zip(GAME_EXPECTED) {
             let Some(mapped) = reference(build, "game.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/game.dll");
@@ -336,8 +340,9 @@ mod tests {
     }
 
     /// Each build's sites, in [`BUILDS_2026`] order, as mapped by hand from
-    /// Steam 2026-09-25.
-    const EXPECTED: [(usize, usize, [usize; 6], [usize; 2]); 6] = [
+    /// Steam 2026-09-25 (the 2026-12-10 rows are the resolver's, with the lookup
+    /// from Core's catalog signature).
+    const EXPECTED: [(usize, usize, [usize; 6], [usize; 2]); 8] = [
         (
             0x39ce00,
             0x3bbad0,
@@ -374,10 +379,23 @@ mod tests {
             [0x384120, 0x384680, 0x3858b0, 0x3856b0, 0x385a00, 0x385c10],
             [0x3d0aa0, 0x3d0c10],
         ),
+        (
+            0x3a0940,
+            0x3bf7e0,
+            [0x3841a0, 0x384700, 0x385930, 0x385730, 0x385a80, 0x385c90],
+            [0x3d0b20, 0x3d0c90],
+        ),
+        (
+            0x3a09d0,
+            0x3bf870,
+            [0x384230, 0x384790, 0x3859c0, 0x3857c0, 0x385b10, 0x385d20],
+            [0x3d0bb0, 0x3d0d20],
+        ),
     ];
 
     #[test]
     fn the_sites_resolve_in_every_2026_build() {
+        assert_eq!(EXPECTED.len(), BUILDS_2026.len());
         for (build, (reader, lookup, adapters, resolvers)) in BUILDS_2026.iter().zip(EXPECTED) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");

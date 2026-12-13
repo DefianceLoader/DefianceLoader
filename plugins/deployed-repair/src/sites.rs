@@ -101,12 +101,14 @@ mod tests {
     use super::*;
     use defiance_core::sites::{reference, BUILDS};
 
-    const TABLE: [usize; 8] = [
-        0x23f9e4, 0x2442d4, 0x240d04, 0x245624, 0x240d04, 0x245624, 0x24dfc4, 0x2528b4,
+    const TABLE: [usize; 10] = [
+        0x23f9e4, 0x2442d4, 0x240d04, 0x245624, 0x240d04, 0x245624, 0x24dfc4, 0x2528b4, 0x24e2d4,
+        0x252bc4,
     ];
 
     #[test]
     fn the_menu_mask_resolves_on_every_reference_build() {
+        assert_eq!(TABLE.len(), BUILDS.len());
         for (build, expected) in BUILDS.iter().zip(TABLE) {
             let Some(mapped) = reference(build, "game.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/game.dll");

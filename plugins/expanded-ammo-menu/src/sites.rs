@@ -937,7 +937,7 @@ mod tests {
 
     /// The rvas and offsets the per-build hash table held before the plugin
     /// resolved them, in [`BUILDS`] order.
-    const TABLE: [(&str, Sites); 8] = [
+    const TABLE: [(&str, Sites); 10] = [
         (
             "gog/2025-12-23",
             Sites {
@@ -1178,6 +1178,66 @@ mod tests {
                 },
             },
         ),
+        (
+            "gog/2026-12-10",
+            Sites {
+                patches: [
+                    0x3e16c, 0x3e177, 0x3e1a7, 0x3e1ae, 0x3e1b5, 0x3e1bc, 0x3e1c3, 0x3e1ca,
+                    0x3e365, 0x3e3e5, 0x3e45f, 0x3e696, 0x3e6ab, 0x3e759, 0x3e790, 0x3e807,
+                    0x3e80e, 0x3e83c, 0x3e843, 0x3e873, 0x3e8f7, 0x3e903, 0x3e90f, 0x3e928,
+                    0x3e9c2, 0x3e9e4, 0x3e9eb, 0x3ea26, 0x3ea2d, 0x3eae0, 0x3ef3c, 0x3f24c,
+                    0x3f2a2, 0x3f36a, 0x3f3fb, 0x3fb75, 0x3fd20, 0x4002e, 0x40035, 0x4005b,
+                    0x40062, 0x4033d, 0x40344, 0x403c9, 0x403d0, 0x40983, 0x409b5, 0x40ab1,
+                    0x40b73, 0x40ba5, 0x40ca1, 0x35e016, 0x4c8629,
+                ],
+                redraw: 0x3efc0,
+                layout: 0x2e2ab0,
+                combined: [
+                    0x3fb50, 0x3f480, 0x3fab0, 0x3b7f0, 0x3bca0, 0x3be50, 0x2dc580, 0x2d40c0,
+                ],
+                hover: [
+                    0x401d0, 0x3ef30, 0x3c0d0, 0x404b0, 0x40950, 0x40b40, 0x40710, 0x4aa404,
+                ],
+                offsets: Offsets {
+                    roster: 0x3d0,
+                    gunner_count: 0x140,
+                    gunner_get: 0x130,
+                    pool_get: 0x1c8,
+                    ai_set: 0x3f8,
+                    tooltip: 0x238,
+                },
+            },
+        ),
+        (
+            "steam/2026-12-10",
+            Sites {
+                patches: [
+                    0x3e16c, 0x3e177, 0x3e1a7, 0x3e1ae, 0x3e1b5, 0x3e1bc, 0x3e1c3, 0x3e1ca,
+                    0x3e365, 0x3e3e5, 0x3e45f, 0x3e696, 0x3e6ab, 0x3e759, 0x3e790, 0x3e807,
+                    0x3e80e, 0x3e83c, 0x3e843, 0x3e873, 0x3e8f7, 0x3e903, 0x3e90f, 0x3e928,
+                    0x3e9c2, 0x3e9e4, 0x3e9eb, 0x3ea26, 0x3ea2d, 0x3eae0, 0x3ef3c, 0x3f24c,
+                    0x3f2a2, 0x3f36a, 0x3f3fb, 0x3fb75, 0x3fd20, 0x4002e, 0x40035, 0x4005b,
+                    0x40062, 0x4033d, 0x40344, 0x403c9, 0x403d0, 0x40983, 0x409b5, 0x40ab1,
+                    0x40b73, 0x40ba5, 0x40ca1, 0x3644b6, 0x4cef39,
+                ],
+                redraw: 0x3efc0,
+                layout: 0x2e7e30,
+                combined: [
+                    0x3fb50, 0x3f480, 0x3fab0, 0x3b7f0, 0x3bca0, 0x3be50, 0x2e1900, 0x2d9440,
+                ],
+                hover: [
+                    0x401d0, 0x3ef30, 0x3c0d0, 0x404b0, 0x40950, 0x40b40, 0x40710, 0x4b08a4,
+                ],
+                offsets: Offsets {
+                    roster: 0x3d0,
+                    gunner_count: 0x140,
+                    gunner_get: 0x130,
+                    pool_get: 0x1c8,
+                    ai_set: 0x3f8,
+                    tooltip: 0x258,
+                },
+            },
+        ),
     ];
 
     #[test]
@@ -1203,11 +1263,13 @@ mod tests {
 
     #[test]
     fn every_build_has_the_overlay_functions() {
-        const IMAGE_CHILD: [usize; 8] = [
+        const IMAGE_CHILD: [usize; 10] = [
             0x2c3510, 0x2c88a0, 0x2c5590, 0x2ca950, 0x2c5590, 0x2ca950, 0x2d3fa0, 0x2d9330,
+            0x2d4250, 0x2d95d0,
         ];
-        const CREATE_VIEWS: [usize; 8] = [
+        const CREATE_VIEWS: [usize; 10] = [
             0x2ad9e0, 0x2b2d70, 0x2afa60, 0x2b4e20, 0x2afa60, 0x2b4e20, 0x2be470, 0x2c3800,
+            0x2be800, 0x2c3b80,
         ];
         for (i, build) in BUILDS.into_iter().enumerate() {
             let Some(game) = reference(build, "game.dll") else {

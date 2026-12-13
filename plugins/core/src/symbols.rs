@@ -689,7 +689,7 @@ mod tests {
     use defiance_core::sites::{reference, BUILDS};
 
     /// Per build: the redraw's and the widget move's game.dll rvas.
-    const RVAS: [(&str, usize, usize); 8] = [
+    const RVAS: [(&str, usize, usize); 10] = [
         ("gog/2025-12-23", 0x3ed10, 0x2d1920),
         ("steam/2025-12-23", 0x3ed10, 0x2d6cb0),
         ("gog/2026-09-14", 0x3eeb0, 0x2d3ab0),
@@ -698,6 +698,8 @@ mod tests {
         ("steam/2026-09-25", 0x3eeb0, 0x2d8e70),
         ("gog/2026-10-07", 0x3efc0, 0x2e2650),
         ("steam/2026-10-07", 0x3efc0, 0x2e79e0),
+        ("gog/2026-12-10", 0x3efc0, 0x2e2ab0),
+        ("steam/2026-12-10", 0x3efc0, 0x2e7e30),
     ];
 
     /// Every entry's rva in the reference build's image, which pins each

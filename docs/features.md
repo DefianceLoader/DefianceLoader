@@ -61,7 +61,7 @@ the game's materials, which the squad scrolling companion mod carries.
 ## Soldier move markers
 
 Plugin: `defiance.cover-markers` (on by default; GOG 2026-09-14,
-2026-09-25 and 2026-10-07, and Steam 2026-09-22, 2026-09-25 and 2026-10-07). While you aim a move order,
+2026-09-25, 2026-10-07 and 2026-12-10, and Steam 2026-09-22, 2026-09-25, 2026-10-07 and 2026-12-10). While you aim a move order,
 each selected soldier gets a small arrow at the position the game's formation
 gives them, in place of the large squad arrow; dragging to set facing rotates
 them. After the order, each arrow marks that soldier's destination and clears
@@ -204,7 +204,7 @@ Plugins: `defiance.moving-actions`, `defiance.moving-actions-animation`,
 `defiance.moving-actions-sync`, `defiance.moving-actions-render-sync`, and
 `defiance.moving-grenades` (experimental, off by default; each is enabled in
 its own section of `settings.ini`; supported on GOG 2026-09-14,
-2026-09-25 and 2026-10-07, and Steam 2026-09-22, 2026-09-25 and 2026-10-07). The movement plugin preserves
+2026-09-25, 2026-10-07 and 2026-12-10, and Steam 2026-09-22, 2026-09-25, 2026-10-07 and 2026-12-10). The movement plugin preserves
 movement speed through grenade throws and weapon changes. Companion plugins
 repair missed weapon handoffs and model/attachment mismatches; the animation
 plugin overlays locomotion leg poses during standing throws and weapon changes.
@@ -221,7 +221,7 @@ The animation plugin uses generated data under
 ## Primary weapon drops
 
 Plugin: `defiance.weapon-drops` (experimental, off by default; GOG and
-Steam 2026-09 and 2026-10-07 builds only). A wiped infantry squad drops its primary
+Steam 2026-09, 2026-10-07 and 2026-12-10 builds only). A wiped infantry squad drops its primary
 weapons, and collecting a primary re-equips the whole squad with it. To try
 it, set `enabled = true` in `[defiance.weapon-drops]` in `settings.ini` and
 restart the game; on other game builds it stays inactive. The `ammo_policy` and

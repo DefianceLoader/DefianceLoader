@@ -100,8 +100,10 @@ mod tests {
     #[test]
     fn resolves_native_point_selection_on_all_builds() {
         let expected = [
-            0xe833e, 0xe83ce, 0xef5ce, 0xef65e, 0xef5ce, 0xef65e, 0xef5ce, 0xef65e,
+            0xe833e, 0xe83ce, 0xef5ce, 0xef65e, 0xef5ce, 0xef65e, 0xef5ce, 0xef65e, 0xef5ae,
+            0xef63e,
         ];
+        assert_eq!(expected.len(), BUILDS.len());
         for (build, site) in BUILDS.into_iter().zip(expected) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 continue;

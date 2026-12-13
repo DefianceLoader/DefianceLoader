@@ -1,7 +1,7 @@
 # Moving grenades
 
-Version 0.1.21 supports GOG 2026-09-14 / 2026-09-25 / 2026-10-07 and Steam
-2026-09-22 / 2026-09-25 / 2026-10-07 logic.dll snapshots. It depends on defiance.moving-actions.
+Version 0.1.21 supports GOG 2026-09-14 / 2026-09-25 / 2026-10-07 / 2026-12-10 and Steam
+2026-09-22 / 2026-09-25 / 2026-10-07 / 2026-12-10 logic.dll snapshots. It depends on defiance.moving-actions.
 Fully restart the game after installation. Preserve previous DLL/manifest
 pairs as inactive backups; keep all other plugins.
 

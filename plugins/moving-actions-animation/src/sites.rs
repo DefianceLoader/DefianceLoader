@@ -94,7 +94,7 @@ mod tests {
 
     /// The rvas the plugin's per-build table held before it resolved them, in
     /// [`BUILDS_2026`] order.
-    const TABLE: [(&str, Sites); 6] = [
+    const TABLE: [(&str, Sites); 8] = [
         (
             "gog/2026-09-14",
             Sites {
@@ -159,6 +159,28 @@ mod tests {
                 slerp: 0x136910,
                 human_animation_vt: 0x731128,
                 human_chassis_vt: 0x7313c8,
+            },
+        ),
+        (
+            "gog/2026-12-10",
+            Sites {
+                update: 0x2c4270,
+                position: 0x43a400,
+                rotation: 0x43a600,
+                slerp: 0x136860,
+                human_animation_vt: 0x7310d0,
+                human_chassis_vt: 0x731360,
+            },
+        ),
+        (
+            "steam/2026-12-10",
+            Sites {
+                update: 0x2c4300,
+                position: 0x43a490,
+                rotation: 0x43a690,
+                slerp: 0x1368f0,
+                human_animation_vt: 0x7310d0,
+                human_chassis_vt: 0x731360,
             },
         ),
     ];

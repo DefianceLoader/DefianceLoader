@@ -375,7 +375,7 @@ mod tests {
     }
 
     /// The manager lookup's rva, per build.
-    const LOOKUP_RVA: [(&str, usize); 8] = [
+    const LOOKUP_RVA: [(&str, usize); 10] = [
         ("gog/2025-12-23", 0x52e930),
         ("steam/2025-12-23", 0x52e9c0),
         ("gog/2026-09-14", 0x541cd0),
@@ -384,6 +384,8 @@ mod tests {
         ("steam/2026-09-25", 0x5424e0),
         ("gog/2026-10-07", 0x546a20),
         ("steam/2026-10-07", 0x546ab0),
+        ("gog/2026-12-10", 0x5463d0),
+        ("steam/2026-12-10", 0x546460),
     ];
 
     #[test]

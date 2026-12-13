@@ -87,10 +87,10 @@ the same generated data. Track the builder and recipes, and keep generated
 game assets under the ignored `out/` directory.
 
 ```bat
-python tools/package.py --companion-only --version v1.9.0 --game "C:\Games\...\Terminator Dark Fate - Defiance"
+python tools/package.py --companion-only --version v1.9.1 --game "C:\Games\...\Terminator Dark Fate - Defiance"
 ```
 
-This writes `out/defiance-companion-data-v1.9.0.zip`, named after the release
+This writes `out/defiance-companion-data-v1.9.1.zip`, named after the release
 tag like the loader zips (`out/defiance-companion-data.zip` without
 `--version`). Releases up to v1.8.1 called it `defiance-squad-scroll-ui.zip`.
 

@@ -84,17 +84,22 @@ mod tests {
     use super::*;
     use defiance_core::sites::{reference, BUILDS};
 
-    /// The rvas the per-build hash table held before the plugin resolved its
-    /// site, in [`BUILDS`] order.
-    const TABLE: [usize; 7] = [
-        0x3373c5, 0x33d875, 0x3395a5, 0x33fa85, 0x3395a5, 0x33fa85, 0x347dc5,
+    /// The deny branch's rva in each game.dll, in [`BUILDS`] order: the
+    /// per-build hash table's values for the builds it covered, the
+    /// resolver's verified answer for later ones.
+    const TABLE: [usize; 10] = [
+        0x3373c5, 0x33d875, 0x3395a5, 0x33fa85, 0x3395a5, 0x33fa85, 0x347dc5, 0x34e275, 0x3482e5,
+        0x34e785,
     ];
 
     /// The suspension check's vtable offset, in [`BUILDS`] order.
-    const SLOTS: [usize; 7] = [0x170, 0x170, 0x180, 0x180, 0x180, 0x180, 0x180];
+    const SLOTS: [usize; 10] = [
+        0x170, 0x170, 0x180, 0x180, 0x180, 0x180, 0x180, 0x180, 0x180, 0x180,
+    ];
 
     #[test]
     fn the_branch_resolves_where_the_build_table_had_it() {
+        assert_eq!(TABLE.len(), BUILDS.len());
         for (build, expected) in BUILDS.iter().zip(TABLE) {
             let Some(mapped) = reference(build, "game.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/game.dll");
@@ -110,6 +115,8 @@ mod tests {
 
     #[test]
     fn the_suspension_call_precedes_the_branch_in_every_build() {
+        assert_eq!(TABLE.len(), BUILDS.len());
+        assert_eq!(SLOTS.len(), BUILDS.len());
         for ((build, branch), slot) in BUILDS.iter().zip(TABLE).zip(SLOTS) {
             let Some(mapped) = reference(build, "game.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/game.dll");
@@ -125,12 +132,14 @@ mod tests {
 
     /// The hacking state's suspension call in each logic.dll, in [`BUILDS`]
     /// order.
-    const STATE: [usize; 7] = [
-        0x7d057, 0x7d0e7, 0x85717, 0x857a7, 0x85717, 0x857a7, 0x85717,
+    const STATE: [usize; 10] = [
+        0x7d057, 0x7d0e7, 0x85717, 0x857a7, 0x85717, 0x857a7, 0x85717, 0x857a7, 0x856f7, 0x85787,
     ];
 
     #[test]
     fn the_state_check_resolves_in_every_build() {
+        assert_eq!(STATE.len(), BUILDS.len());
+        assert_eq!(SLOTS.len(), BUILDS.len());
         for ((build, site), slot) in BUILDS.iter().zip(STATE).zip(SLOTS) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");

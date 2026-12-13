@@ -159,9 +159,11 @@ mod tests {
         }
     }
 
-    /// The rvas the per-build hash table held before the plugin resolved its
-    /// sites, in [`BUILDS_2026`] order.
-    const TABLE: [Logic; 5] = [
+    /// Each build's sites, in [`BUILDS_2026`] order. The first five rows are
+    /// what the per-build hash table held before the plugin resolved its
+    /// sites; Steam 2026-10-07 and both 2026-12-10 rows postdate it, and hold
+    /// the rvas Core's catalog signatures and this resolver find there.
+    const TABLE: [Logic; 8] = [
         Logic {
             shot: 0x29ad80,
             primary_shot: 0x29a600,
@@ -217,13 +219,46 @@ mod tests {
             gunner_vt: 0x731c70,
             gunner_client_vt: 0x731e28,
         },
+        Logic {
+            shot: 0x29b650,
+            primary_shot: 0x29aed0,
+            gunner_tick: 0x2d8540,
+            client_tick: 0x2dd4c0,
+            rebind: 0x436200,
+            handoff: 0x2d8fd0,
+            animation_vt: 0x731128,
+            gunner_vt: 0x731d10,
+            gunner_client_vt: 0x731ec8,
+        },
+        Logic {
+            shot: 0x29b5f0,
+            primary_shot: 0x29ae70,
+            gunner_tick: 0x2d84e0,
+            client_tick: 0x2dd460,
+            rebind: 0x436280,
+            handoff: 0x2d8f70,
+            animation_vt: 0x7310d0,
+            gunner_vt: 0x731ca8,
+            gunner_client_vt: 0x731e78,
+        },
+        Logic {
+            shot: 0x29b680,
+            primary_shot: 0x29af00,
+            gunner_tick: 0x2d8570,
+            client_tick: 0x2dd4f0,
+            rebind: 0x436310,
+            handoff: 0x2d9000,
+            animation_vt: 0x7310d0,
+            gunner_vt: 0x731ca8,
+            gunner_client_vt: 0x731e78,
+        },
     ];
 
     /// The world2.dll rvas per build that has a world2.dll in `bin/`: the
     /// 2026-09-25 file the plugin's old table held (Steam ships the same one),
-    /// then GOG and Steam 2026-10-07, which ship different files with the
-    /// same sites.
-    const WORLDS: [(&str, World); 3] = [
+    /// then GOG and Steam 2026-10-07 and 2026-12-10, which ship four different
+    /// files with the same sites.
+    const WORLDS: [(&str, World); 5] = [
         (
             "gog/2026-09-25",
             World {
@@ -245,10 +280,25 @@ mod tests {
                 detach: 0x159640,
             },
         ),
+        (
+            "gog/2026-12-10",
+            World {
+                attach: 0x1591e0,
+                detach: 0x159640,
+            },
+        ),
+        (
+            "steam/2026-12-10",
+            World {
+                attach: 0x1591e0,
+                detach: 0x159640,
+            },
+        ),
     ];
 
     #[test]
     fn logic_sites_resolve_where_the_build_table_had_them() {
+        assert_eq!(TABLE.len(), BUILDS_2026.len());
         for (build, expected) in BUILDS_2026.iter().zip(TABLE) {
             let Some(mapped) = reference(build, "logic.dll") else {
                 eprintln!("skipping {build}: no bin/{build}/logic.dll");
