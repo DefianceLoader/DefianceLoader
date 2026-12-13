@@ -6,9 +6,14 @@ fn main() {
     // Tell Cargo when to run this script again, even if the Rust code is unchanged.
     println!("cargo:rerun-if-changed={manifest}");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
-    // Cargo puts OUT_DIR under <target>/<profile>/build/<package>/out. Walking up
-    // three directories reaches the profile directory that receives our DLL.
-    let profile = out.ancestors().nth(3).expect("Cargo output directory");
+    // OUT_DIR is <target>/<profile>/build/<package>/out, or, from Cargo 1.100,
+    // <target>/<profile>/build/<package>/<hash>/out, including cross targets.
+    // The profile directory, which receives the DLL, is the parent of `build`.
+    let profile = out
+        .ancestors()
+        .find(|dir| dir.file_name().is_some_and(|name| name == "build"))
+        .and_then(|build| build.parent())
+        .expect("Cargo output directory");
     let destination = profile.join(manifest);
     // Also restore the copied manifest if someone deletes or edits it.
     println!("cargo:rerun-if-changed={}", destination.display());
